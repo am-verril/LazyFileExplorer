@@ -125,6 +125,38 @@
 
 .lfx-item .lfx-err { color: #e8c66a; }
 
+/* Pin button: invisible until the row is hovered, then a small pin icon
+   on the row's right edge. Pinned rows keep it visible (filled). */
+.lfx-pin-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11px;
+  opacity: 0;
+  cursor: pointer;
+  padding: 0 2px;
+  transition: opacity 0.1s ease;
+}
+.lfx-item:hover .lfx-pin-btn,
+.lfx-pin-btn.pinned { opacity: 0.85; }
+.lfx-pin-btn:hover { opacity: 1; transform: scale(1.15); }
+
+/* Pinned quick-access section at the top of the tree */
+.lfx-item.lfx-pin .lfx-name { color: #e8e8e8; }
+.lfx-pin-remove {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 10px;
+  color: #8a8a8a;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.lfx-pin-remove:hover { color: #e8c66a; }
+.lfx-sep {
+  height: 1px;
+  background: #333;
+  margin: 6px 8px;
+}
+
 /* Thin edge handle when the sidebar is hidden */
 #lfx-edge {
   position: fixed;

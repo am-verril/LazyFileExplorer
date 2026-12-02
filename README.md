@@ -24,7 +24,8 @@ automatically via Native Messaging** — no manual `python server.py`.
 ## Daily use
 
 - Browse as usual. **Ctrl+B** (or the toolbar button) toggles the sidebar on
-  any http/https page.
+  any http/https page. The design is discreet: no new-tab takeover — Chrome's
+  default new tab stays as-is — and the sidebar only exists when you summon it.
 - The first open per Chrome session may show "Starting server…" for a second
   while the extension launches the server in the background (detached,
   windowless `pythonw`). Chrome also warms it on startup.
@@ -32,6 +33,9 @@ automatically via Native Messaging** — no manual `python server.py`.
   (images, PDFs, text, anything Chrome renders).
 - Hidden sidebar? A thin tab on the left edge reopens it. Drag the sidebar's
   right edge to resize.
+- **Pin folders**: hover a folder row in the tree and click the small pin
+  icon on its right edge. Pinned folders appear as quick-access entries at
+  the top of the tree; click one to jump there, click its ✕ to unpin.
 - The server runs only when Chrome is running (started on demand, dies when
   Chrome closes it or you reboot). It binds to 127.0.0.1, is read-only, and
   uses only the Python standard library.

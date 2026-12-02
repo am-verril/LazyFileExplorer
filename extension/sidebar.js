@@ -8,6 +8,7 @@ const SERVER = 'http://localhost:8737';
 const state = {
   expanded: new Set(),
   activePath: null,
+  pins: [],
   root: null,
 };
 
@@ -189,10 +190,69 @@ async function renderTree() {
     }
   }
   els.title.textContent = 'LazyFileExplorer';
+
+  // Pinned folders first: one-click jump entries.
+  if (state.pins.length > 0) {
+    for (const pin of state.pins) {
+      const name = pin.split('/').filter(Boolean).pop() || pin;
+      const row = document.createElement('div');
+      row.className = 'lfx-item lfx-pin';
+      row.title = pin + ' — click the pin again to unpin';
+      row.innerHTML =
+        `<span class="lfx-toggle">\u{1F4CC}</span>` +
+        `<span class="lfx-icon">\u{1F5C0}</span>` +
+        `<span class="lfx-name">${escapeHtml(name)}</span>` +
+        `<span class="lfx-pin-remove" title="Unpin">\u2715</span>`;
+      row.addEventListener('click', (e) => {
+        if (e.target.classList.contains('lfx-pin-remove')) {
+          togglePin(pin);
+          return;
+        }
+        state.expanded.add(pin);
+        renderTree();
+        navigate({ name, path: pin, kind: 'directory' });
+      });
+      els.tree.appendChild(row);
+    }
+    const sep = document.createElement('div');
+    sep.className = 'lfx-sep';
+    els.tree.appendChild(sep);
+  }
+
   for (const rootEntry of roots) {
     await renderDir(rootEntry, els.tree, /*isRoot*/ true);
   }
   els.tree.scrollTop = scrollTop;
+}
+
+// ---------- Pins (chrome.storage.local) ----------
+
+async function loadPins() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get({ pins: [] }, (cfg) => {
+      state.pins = cfg.pins || [];
+      resolve();
+    });
+  });
+}
+
+function savePins() {
+  return new Promise((resolve) => {
+    chrome.storage.local.set({ pins: state.pins }, resolve);
+  });
+}
+
+async function togglePin(path) {
+  const i = state.pins.indexOf(path);
+  if (i >= 0) {
+    state.pins.splice(i, 1);
+    setStatus('Unpinned');
+  } else {
+    state.pins.push(path);
+    setStatus('Pinned');
+  }
+  await savePins();
+  renderTree();
 }
 
 function ensureServerAndRetry() {
@@ -212,12 +272,19 @@ async function renderDir(item, container, isRoot = false) {
   const row = document.createElement('div');
   row.className = 'lfx-item' + (state.activePath === item.path ? ' active' : '');
   const arrow = isExpanded ? '\u25BC' : '\u25B6';
+  const pinned = state.pins.indexOf(item.path) >= 0;
   row.innerHTML =
     `<span class="lfx-toggle">${isRoot ? '\u25CF' : arrow}</span>` +
     `<span class="lfx-icon">${iconFor(item)}</span>` +
-    `<span class="lfx-name">${escapeHtml(item.name)}</span>`;
+    `<span class="lfx-name">${escapeHtml(item.name)}</span>` +
+    `<span class="lfx-pin-btn${pinned ? ' pinned' : ''}" title="${pinned ? 'Unpin' : 'Pin this folder'}">${pinned ? '\u{1F4CC}' : '\u{1F4CC}'}</span>`;
   row.title = item.path;
-  row.addEventListener('click', () => {
+  row.addEventListener('click', (e) => {
+    // The pin button is on the right edge of the row: pin instead of open.
+    if (e.target.classList.contains('lfx-pin-btn')) {
+      togglePin(item.path);
+      return;
+    }
     if (!isRoot) {
       if (state.expanded.has(item.path)) state.expanded.delete(item.path);
       else state.expanded.add(item.path);
@@ -311,13 +378,11 @@ chrome.runtime.onMessage.addListener((msg) => {
 const onViewerUrl = location.origin === SERVER && location.pathname === '/api/file';
 
 if (onViewerUrl) {
-  // Never initialize the sidebar here. Ctrl+B still works via the message
-  // listener above only if els exists, so also ignore toggles.
-  chrome.runtime.onMessage.addListener((msg) => {
-    if (msg && msg.type === 'lfx-toggle' && !els) return; // no sidebar to toggle
-  });
+  // No sidebar on viewer tabs.
 } else {
-  chrome.storage.local.get({ visible: true }, (cfg) => {
-    if (cfg.visible !== false) toggle(true);
+  loadPins().then(() => {
+    chrome.storage.local.get({ visible: true }, (cfg) => {
+      if (cfg.visible !== false) toggle(true);
+    });
   });
 }
