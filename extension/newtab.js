@@ -123,6 +123,9 @@ async function togglePin(path) {
 // ---------- Tree ----------
 
 async function renderTree() {
+  // Preserve the tree's scroll position across re-renders so opening a
+  // folder doesn't yank the view back to the top.
+  const scrollTop = els.tree.scrollTop;
   els.tree.innerHTML = '';
   let drives;
   try {
@@ -146,11 +149,33 @@ async function renderTree() {
   for (const d of drives) {
     els.tree.appendChild(makeRootRow({ name: d.name, path: d.path, kind: 'directory' }, false));
   }
+  els.tree.scrollTop = scrollTop;
+}
+
+// Refresh only the active/expanded visuals (arrows, icons, active row)
+// without rebuilding the tree: keeps scroll and avoids flicker.
+function refreshTreeAppearance() {
+  els.tree.querySelectorAll('.tree-item').forEach((row) => {
+    const path = row.dataset.path;
+    if (!path) return;
+    row.classList.toggle('active', state.activePath === path);
+    const toggle = row.querySelector('.tree-toggle');
+    const icon = row.querySelector('.icon');
+    if (toggle && row.dataset.kind === 'directory' && !row.dataset.root) {
+      toggle.textContent = state.expanded.has(path) ? '\u25BC' : '\u25B6';
+    }
+    if (icon && row.dataset.kind === 'directory' && !row.dataset.root) {
+      icon.textContent = state.expanded.has(path) ? '\u{1F5C1}' : '\u{1F5C0}';
+    }
+  });
 }
 
 function makeRootRow(item, isPin) {
   const row = document.createElement('div');
   row.className = 'tree-item' + (state.activePath === item.path ? ' active' : '');
+  row.dataset.path = item.path;
+  row.dataset.kind = 'directory';
+  row.dataset.root = '1';
   row.innerHTML =
     `<span class="tree-toggle">\u25CF</span>` +
     `<span class="icon">${iconFor(item)}</span>` +
@@ -160,23 +185,22 @@ function makeRootRow(item, isPin) {
   row.addEventListener('click', () => {
     state.expanded.add(item.path);
     navigate(item);
-    renderTree();
   });
   // Right-click: pin/unpin drive roots and pinned entries alike.
   row.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    // Pin the folder itself (strip the pin-name decoration)
-    const realPath = isPin ? item.path : item.path;
-    togglePin(realPath);
+    togglePin(item.path);
   });
   return row;
 }
 
 async function renderDir(item, container) {
   const isExpanded = state.expanded.has(item.path);
+  const arrow = isExpanded ? '\u25BC' : '\u25B6';
   const row = document.createElement('div');
   row.className = 'tree-item' + (state.activePath === item.path ? ' active' : '');
-  const arrow = isExpanded ? '\u25BC' : '\u25B6';
+  row.dataset.path = item.path;
+  row.dataset.kind = 'directory';
   row.innerHTML =
     `<span class="tree-toggle">${arrow}</span>` +
     `<span class="icon">${iconFor(item)}</span>` +
@@ -185,8 +209,10 @@ async function renderDir(item, container) {
   row.addEventListener('click', () => {
     if (state.expanded.has(item.path)) state.expanded.delete(item.path);
     else state.expanded.add(item.path);
-    navigate(item);
+    // Expansion changed: rebuild the tree (children show/hide) but the
+    // scroll position is preserved by renderTree.
     renderTree();
+    navigate(item);
   });
   row.addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -220,6 +246,8 @@ async function renderDir(item, container) {
 function makeFileRow(item) {
   const row = document.createElement('div');
   row.className = 'tree-item' + (state.activePath === item.path ? ' active' : '');
+  row.dataset.path = item.path;
+  row.dataset.kind = 'file';
   row.innerHTML =
     `<span class="tree-toggle"></span>` +
     `<span class="icon">${iconFor(item)}</span>` +
@@ -248,7 +276,9 @@ async function navigate(entry, { skipHistory = false } = {}) {
   if (entry.kind === 'directory') {
     state.expanded.add(entry.path);
     await showFolderListing(entry);
-    renderTree();
+    // Active row changed but expansion didn't: touch up the visuals only,
+    // leaving the tree DOM (and its scroll) untouched.
+    refreshTreeAppearance();
   } else {
     await openFile(entry);
   }
@@ -261,9 +291,7 @@ async function showFolderListing(item) {
   els.previewBar.hidden = false;
   els.previewPath.textContent = item.path.replace(/\/+$/, '') + '/';
   els.rawLink.hidden = true;
-  els.previewContent.className = 'noflex';
   els.welcome.hidden = true;
-  els.previewContent.innerHTML = '';
 
   const grid = document.createElement('div');
   grid.className = 'folder-grid';
@@ -275,6 +303,10 @@ async function showFolderListing(item) {
     renderTree();
     return;
   }
+  // Swap the viewer content in one step; a new folder starts at the top
+  // (it's a different listing), same scroll behavior as before.
+  els.previewContent.className = 'noflex';
+  els.previewContent.replaceChildren(grid);
   if (entries.length === 0) {
     const empty = document.createElement('div');
     empty.style.cssText = 'color:#5f6368;padding:20px;width:100%;text-align:center;';
@@ -291,7 +323,7 @@ async function showFolderListing(item) {
     cell.addEventListener('click', () => navigate(child));
     grid.appendChild(cell);
   }
-  els.previewContent.appendChild(grid);
+  els.previewContent.scrollTop = 0;
 }
 
 // ---------- File preview ----------

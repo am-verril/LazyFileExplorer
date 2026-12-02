@@ -153,6 +153,9 @@ async function apiList(path) {
 
 async function renderTree() {
   if (!els) return;
+  // Preserve scroll across re-renders so expanding a folder doesn't yank
+  // the tree back to the top.
+  const scrollTop = els.tree.scrollTop;
   els.tree.innerHTML = '';
   let roots;
   try {
@@ -189,6 +192,7 @@ async function renderTree() {
   for (const rootEntry of roots) {
     await renderDir(rootEntry, els.tree, /*isRoot*/ true);
   }
+  els.tree.scrollTop = scrollTop;
 }
 
 function ensureServerAndRetry() {

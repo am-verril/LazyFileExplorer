@@ -103,6 +103,9 @@ async function apiList(path) {
 }
 
 async function renderTree() {
+  // Preserve scroll across re-renders so expanding/collapsing a folder
+  // doesn't yank the tree back to the top.
+  const scrollTop = els.tree.scrollTop;
   els.tree.innerHTML = '';
   let roots;
   try {
@@ -115,12 +118,32 @@ async function renderTree() {
   for (const root of roots) {
     await renderDir(root, els.tree, /*isRoot*/ true);
   }
+  els.tree.scrollTop = scrollTop;
+}
+
+// Update only the active/expanded visuals (arrows, icons, active row)
+// without rebuilding the tree: keeps scroll position, avoids flicker.
+function refreshTreeAppearance() {
+  els.tree.querySelectorAll('.tree-item').forEach((row) => {
+    const path = row.dataset.path;
+    if (!path) return;
+    row.classList.toggle('active', state.activePath === path);
+    const toggle = row.querySelector('.tree-toggle');
+    const icon = row.querySelector('.icon');
+    if (row.dataset.kind === 'directory' && !row.dataset.root) {
+      if (toggle) toggle.textContent = state.expanded.has(path) ? '\u25BC' : '\u25B6';
+      if (icon) icon.textContent = state.expanded.has(path) ? '\u{1F5C1}' : '\u{1F5C0}';
+    }
+  });
 }
 
 async function renderDir(item, container, isRoot = false) {
   const isExpanded = isRoot || state.expanded.has(item.path);
   const row = document.createElement('div');
   row.className = 'tree-item' + (state.activePath === item.path ? ' active' : '');
+  row.dataset.path = item.path;
+  row.dataset.kind = 'directory';
+  if (isRoot) row.dataset.root = '1';
   const arrow = isExpanded ? '&#9660;' : '&#9654;';
   row.innerHTML =
     `<span class="tree-toggle">${isRoot ? '\u25CF' : arrow}</span>` +
@@ -132,8 +155,10 @@ async function renderDir(item, container, isRoot = false) {
       if (state.expanded.has(item.path)) state.expanded.delete(item.path);
       else state.expanded.add(item.path);
     }
-    navigate(item);
+    // Expansion changed: full rebuild (children show/hide); scroll is
+    // preserved by renderTree itself.
     renderTree();
+    navigate(item, { keepTree: true });
   });
   container.appendChild(row);
 
@@ -163,23 +188,28 @@ async function renderDir(item, container, isRoot = false) {
 function makeFileRow(item) {
   const row = document.createElement('div');
   row.className = 'tree-item' + (state.activePath === item.path ? ' active' : '');
+  row.dataset.path = item.path;
+  row.dataset.kind = 'file';
   row.innerHTML =
     `<span class="tree-toggle"></span>` +
     `<span class="icon">${iconFor(item)}</span>` +
     `<span class="name">${escapeHtml(item.name)}</span>`;
   row.title = item.path;
-  row.addEventListener('click', () => navigate(item));
+  row.addEventListener('click', () => navigate(item, { keepTree: true }));
   return row;
 }
 
 // ---------- Navigation ----------
 
-async function navigate(entry, { skipHistory = false } = {}) {
+async function navigate(entry, { skipHistory = false, keepTree = false } = {}) {
   if (!skipHistory) pushHistory(entry);
   if (entry.kind === 'directory') {
     state.expanded.add(entry.path);
     await showFolderListing(entry);
-    renderTree();
+    // keepTree: the tree DOM was just rebuilt for an expansion change; only
+    // touch up visuals so the scroll position survives.
+    if (keepTree) refreshTreeAppearance();
+    else renderTree();
   } else {
     await openFile(entry);
   }
@@ -192,9 +222,7 @@ async function showFolderListing(item) {
   els.previewBar.hidden = false;
   els.previewPath.textContent = item.path.replace(/\/+$/, '') + '/';
   els.rawLink.hidden = true;
-  els.previewContent.className = 'noflex';
   els.welcome.hidden = true;
-  els.previewContent.innerHTML = '';
 
   const grid = document.createElement('div');
   grid.className = 'folder-grid';
@@ -206,6 +234,10 @@ async function showFolderListing(item) {
     renderTree();
     return;
   }
+  // Swap content in one step: no empty-flash between listings. A new
+  // folder starts at the top of its own listing.
+  els.previewContent.className = 'noflex';
+  els.previewContent.replaceChildren(grid);
   if (entries.length === 0) {
     const empty = document.createElement('div');
     empty.style.cssText = 'color:var(--text-dim);padding:20px;width:100%;text-align:center;';
@@ -222,7 +254,7 @@ async function showFolderListing(item) {
     cell.addEventListener('click', () => navigate(child));
     grid.appendChild(cell);
   }
-  els.previewContent.appendChild(grid);
+  els.previewContent.scrollTop = 0;
 }
 
 // ---------- File preview ----------
