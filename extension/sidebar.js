@@ -300,7 +300,20 @@ chrome.runtime.onMessage.addListener((msg) => {
   if (msg && msg.type === 'lfx-toggle') toggle();
 });
 
-// Remember per-site visibility (default hidden).
-chrome.storage.local.get({ visible: true }, (cfg) => {
-  if (cfg.visible !== false) toggle(true);
-});
+// This script also runs on the local server's pages. On file-viewer URLs
+// (/api/file, where PDFs/images render full-window) the sidebar must never
+// appear — it would cover the document. Everything else on the server gets
+// the sidebar like any page.
+const onViewerUrl = location.origin === SERVER && location.pathname === '/api/file';
+
+if (onViewerUrl) {
+  // Never initialize the sidebar here. Ctrl+B still works via the message
+  // listener above only if els exists, so also ignore toggles.
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === 'lfx-toggle' && !els) return; // no sidebar to toggle
+  });
+} else {
+  chrome.storage.local.get({ visible: true }, (cfg) => {
+    if (cfg.visible !== false) toggle(true);
+  });
+}

@@ -72,6 +72,13 @@ chrome.action.onClicked.addListener(async (tab) => {
   if (!tab || !tab.id || !tab.url || !/^https?:/i.test(tab.url)) {
     return; // no injectable page (chrome://, file://, web store, etc.)
   }
+  // File-viewer tabs (where PDFs render full-window) have no sidebar to
+  // toggle — the content script never builds one there.
+  let url;
+  try { url = new URL(tab.url); } catch (e) { return; }
+  if (url.origin === SERVER && url.pathname === '/api/file') {
+    return;
+  }
   // Make sure the server is up before the sidebar tries to render.
   await ensureServer();
   chrome.tabs.sendMessage(tab.id, { type: 'lfx-toggle' });
