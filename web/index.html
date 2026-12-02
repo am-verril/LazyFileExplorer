@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>LazyFileExplorer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div id="sidebar-header">
+        <div id="sidebar-title">LazyFileExplorer</div>
+        <button id="toggle-btn" title="Hide sidebar (Ctrl+B)">&#9664;</button>
+      </div>
+      <div id="path-row">
+        <input id="path-input" type="text" placeholder="C:/ or / ..." spellcheck="false">
+        <button id="go-btn" title="Go to path">Go</button>
+      </div>
+      <div id="tree"></div>
+      <div id="status" hidden></div>
+    </aside>
+    <button id="edge-btn" hidden title="Open file tree (Ctrl+B)">&#9654;</button>
+
+    <main id="viewer">
+      <div id="preview-bar" hidden>
+        <button id="back-btn" title="Back">&#9664;</button>
+        <button id="fwd-btn" title="Forward">&#9654;</button>
+        <span id="preview-path"></span>
+        <span class="spacer"></span>
+        <a id="raw-link" target="_blank" title="Open raw file">Raw</a>
+      </div>
+      <div id="preview-content">
+        <div id="welcome">
+          <div class="welcome-icon">&#128194;</div>
+          <p class="hint">Browse folders from the tree on the left.<br>
+          Images, PDFs, markdown, and text open in this pane.</p>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

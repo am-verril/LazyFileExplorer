@@ -1,0 +1,10 @@
+# Keys & local registration
+extension-key.pem
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+Thumbs.db
+.DS_Store
