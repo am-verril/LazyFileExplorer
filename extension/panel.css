@@ -59,6 +59,66 @@ body {
 }
 #path-input:focus { border-color: #1a73e8; }
 
+/* ---------- Sort menu ---------- */
+
+#sort-menu {
+  position: absolute;
+  right: 10px;
+  top: 48px;
+  z-index: 20;
+  background: #2d2d30;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+#sort-menu[hidden] { display: none !important; }
+
+#sort-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 150px;
+  background: none;
+  border: none;
+  color: #cccccc;
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+#sort-menu button:hover { background: #37373d; }
+#sort-menu button.checked::before {
+  content: '\2713'; /* ✓ */
+  color: #1a73e8;
+  font-weight: 700;
+}
+#sort-menu button:not(.checked)::before {
+  content: '\2003';
+}
+.sort-sep {
+  height: 1px;
+  background: #333;
+  margin: 4px 6px;
+}
+
+/* Drag & drop feedback */
+#drop-hint {
+  padding: 6px 10px;
+  font-size: 11px;
+  color: #e8c66a;
+  background: #2d2d30;
+  border-bottom: 1px solid #333;
+  flex-shrink: 0;
+}
+#drop-hint[hidden] { display: none !important; }
+
+#tree.drop-target {
+  outline: 1px dashed #1a73e8;
+  outline-offset: -3px;
+}
+
 #pin-box { flex-shrink: 0; }
 
 #tree {

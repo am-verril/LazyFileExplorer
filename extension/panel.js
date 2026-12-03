@@ -147,6 +147,52 @@ function showOffline() {
   els.tree.appendChild(box);
 }
 
+// ---------- Sorting ----------
+
+// Sort settings (persisted): field + direction, like Windows Explorer's
+// sort menu. Applies client-side to every folder listing.
+const SORTS = {
+  name:  { label: 'Name',  cmp: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) },
+  size:  { label: 'Size',  cmp: (a, b) => (a.size || 0) - (b.size || 0) },
+  mtime: { label: 'Date modified', cmp: (a, b) => (a.mtime || 0) - (b.mtime || 0) },
+  type:  { label: 'Type',  cmp: (a, b) => extOf(a.name).localeCompare(extOf(b.name)) },
+};
+
+const sort = {
+  field: 'name',
+  asc: true,
+};
+
+function loadSortPrefs() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get({ 'lfx-sort': { field: 'name', asc: true } }, (cfg) => {
+      const s = cfg['lfx-sort'];
+      if (s && SORTS[s.field]) {
+        sort.field = s.field;
+        sort.asc = s.asc !== false;
+      }
+      resolve();
+    });
+  });
+}
+
+function saveSortPrefs() {
+  chrome.storage.local.set({ 'lfx-sort': { field: sort.field, asc: sort.asc } });
+}
+
+function sortEntries(entries) {
+  // Folders always group before files, whatever the field/order —
+  // like Windows Explorer's default grouping.
+  const dir = sort.asc ? 1 : -1;
+  const cmp = SORTS[sort.field].cmp;
+  return entries.slice().sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
+    const c = cmp(a, b) * dir;
+    if (c !== 0) return c;
+    return a.name.localeCompare(b.name); // stable tiebreak
+  });
+}
+
 // ---------- Tree ----------
 
 let treeSeq = 0;
@@ -234,6 +280,8 @@ async function renderDir(item, container, isRoot = false) {
       if (state.expanded.has(item.path)) state.expanded.delete(item.path);
       else state.expanded.add(item.path);
       state.revealTarget = state.expanded.has(item.path) ? item.path : null;
+      // Expanding a folder is a navigation: ← can come back to it.
+      if (state.revealTarget) pushNav(item.path);
     }
     renderTree();
   });
@@ -245,7 +293,7 @@ async function renderDir(item, container, isRoot = false) {
     container.appendChild(childBox);
     try {
       const data = await apiList(item.path);
-      for (const child of data.entries) {
+      for (const child of sortEntries(data.entries)) {
         if (child.kind === 'directory') {
           await renderDir(child, childBox);
         } else {
@@ -443,7 +491,7 @@ function pushNav(path) {
 function goBack() {
   if (navIdx > 0) {
     navIdx--;
-    jumpTo(navHistory[navIdx], { skipHistory: true });
+    goTo(navHistory[navIdx]);
   } else {
     const cur = state.activePath || DEFAULT_PIN;
     const parent = parentOf(cur);
@@ -454,8 +502,25 @@ function goBack() {
 function goForward() {
   if (navIdx < navHistory.length - 1) {
     navIdx++;
-    jumpTo(navHistory[navIdx], { skipHistory: true });
+    goTo(navHistory[navIdx]);
   }
+}
+
+// Navigate to a history entry without resetting the tree: ensure the
+// target's ancestor chain is expanded (adding to what's already open),
+// set it active, and scroll to it. Back/forward should feel like stepping
+// through where you've been, not collapsing the world.
+function goTo(path) {
+  const chain = [];
+  let cur = normalizePin(path) || path;
+  while (cur) {
+    chain.unshift(cur);
+    cur = parentOf(cur);
+  }
+  for (const p of chain) state.expanded.add(p);
+  state.activePath = chain[chain.length - 1];
+  state.revealTarget = state.activePath;
+  renderTree();
 }
 
 // ---------- Wire up ----------
@@ -478,6 +543,133 @@ document.getElementById('reload-btn').addEventListener('click', () => {
 function navigate(entry) {
   if (entry.kind === 'directory') jumpTo(entry.path);
 }
+
+// ---------- Sort menu ----------
+
+const sortBtn = document.getElementById('sort-btn');
+const sortMenu = document.getElementById('sort-menu');
+
+function refreshSortMenu() {
+  sortMenu.querySelectorAll('button[data-sort]').forEach((b) => {
+    b.classList.toggle('checked', b.dataset.sort === sort.field);
+  });
+  // The button's glyphs show the current field order: ▲ ascending, ▼
+  // descending. Clicking the toolbar button itself flips the direction,
+  // like Explorer's column-header click.
+  sortBtn.textContent = sort.asc ? '\u25B2\u25BC' : '\u25BC\u25B2';
+  sortBtn.title = 'Sort: ' + SORTS[sort.field].label + (sort.asc ? ' (ascending)' : ' (descending)') +
+    ' — click to flip order, right-click for options';
+}
+
+sortBtn.addEventListener('click', () => {
+  // Simple click flips the direction immediately.
+  sort.asc = !sort.asc;
+  saveSortPrefs();
+  refreshSortMenu();
+  renderTree();
+});
+
+sortBtn.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  refreshSortMenu();
+  sortMenu.hidden = !sortMenu.hidden;
+});
+
+sortMenu.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-sort]');
+  if (!b) return;
+  sort.field = b.dataset.sort;
+  saveSortPrefs();
+  refreshSortMenu();
+  sortMenu.hidden = true;
+  renderTree();
+});
+
+// Close the sort menu when clicking anywhere else.
+document.addEventListener('click', (e) => {
+  if (!sortMenu.hidden && !sortMenu.contains(e.target) && e.target !== sortBtn) {
+    sortMenu.hidden = true;
+  }
+});
+
+refreshSortMenu();
+
+// ---------- Drag & drop from the OS file explorer ----------
+
+// Files/folders dragged from Windows Explorer (or the desktop) onto the
+// panel: navigate to the containing folder and highlight the dropped
+// entry. The web API can't read arbitrary OS paths from a drop, but the
+// drop carries the file *name*; combined with the currently browsed
+// folder we can locate it. For files dragged from outside the current
+// folder, we can't resolve the path — show a hint instead.
+// Chrome additionally exposes the absolute path on the File object via
+// the (Chromium-only) `path` property, which the side panel page can read.
+
+function onDrop(e) {
+  e.preventDefault();
+  dropHint.hidden = true;
+  const files = Array.from(e.dataTransfer.files || []);
+  const first = files[0];
+  if (!first) return;
+
+  // Chromium extension pages expose the full path of dropped files.
+  const absPath = first.path || (first.webkitRelativePath || '');
+  if (absPath && /^[A-Za-z]:[\\/]/.test(absPath)) {
+    const norm = normalizePin(absPath) || absPath;
+    // Dropped a folder? Navigate into it. Dropped a file? Open its folder
+    // with the file highlighted (via preview).
+    const isDir = first.isDirectory !== undefined ? first.isDirectory : !/\\[^\\]+\.[^.]+$/.test(norm);
+    // File objects can't tell us directory-ness; try navigating to it,
+    // and fall back to its parent + preview if that fails.
+    navigateToDropped(norm);
+    return;
+  }
+  dropHintText.textContent = 'Drag a file or folder here from Windows Explorer.';
+  dropHint.hidden = false;
+  setTimeout(() => { dropHint.hidden = true; }, 3000);
+}
+
+async function navigateToDropped(norm) {
+  // Try treating the drop as a folder first.
+  try {
+    const data = await apiList(norm);
+    // It's a folder: jump to it and pin-less navigate.
+    jumpTo(norm);
+    return;
+  } catch (e) { /* not a folder — show its parent folder */ }
+  const parent = parentOf(norm);
+  if (parent) {
+    state.expanded.add(parent);
+    state.activePath = norm;
+    state.revealTarget = norm;
+    renderTree();
+    // Preview the dropped file right away.
+    previewInPage({ name: norm.split('/').filter(Boolean).pop(), path: norm, kind: 'file' });
+  }
+}
+
+// A small hint area above the status line for drop feedback.
+const dropHint = document.createElement('div');
+dropHint.id = 'drop-hint';
+dropHint.hidden = true;
+const dropHintText = document.createElement('span');
+dropHint.appendChild(dropHintText);
+els.tree.parentNode.insertBefore(dropHint, els.tree);
+
+// Visual feedback while dragging over the panel.
+['dragenter', 'dragover'].forEach((ev) => {
+  document.body.addEventListener(ev, (e) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'navigate';
+    els.tree.classList.add('drop-target');
+  });
+});
+['dragleave', 'drop'].forEach((ev) => {
+  document.body.addEventListener(ev, () => {
+    els.tree.classList.remove('drop-target');
+  });
+});
+document.body.addEventListener('drop', onDrop);
 
 // Keyboard: ↑/↓ move through tree rows, Tab cycles, Enter previews the
 // focused file in the page's overlay window (Enter on the overlay, or
@@ -554,4 +746,4 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
-loadPins().then(() => renderTree());
+loadPins().then(() => loadSortPrefs()).then(() => renderTree());
