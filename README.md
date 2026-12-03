@@ -29,16 +29,11 @@ offline: nothing you do here touches the internet.
 
 ## Prerequisites
 
-Before the panel can show your files, two one-time things are needed:
-
 1. **Google Chrome** (or a Chromium-based browser that supports side
-   panels), on Windows, macOS, or Linux.
+   panels), on your preferred OS.
 2. **Python 3** installed and on your PATH. The helper program is a
    single Python file using only the standard library — `python` must be
    runnable from a command prompt. (Check with `python --version`.)
-
-That's it. The local server, native-messaging registration, and server
-startup are all handled for you after the one-time setup below.
 
 ## One-time setup
 
