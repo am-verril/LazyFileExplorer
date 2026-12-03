@@ -212,13 +212,32 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     showPreviewInTab(msg).then(sendResponse);
     return true; // async response
   }
-  if (msg && msg.type === 'lfxpv-step') {
-    // The overlay's ←/→ buttons: relay to the panel, which knows the
-    // current folder listing and answers with the next file to show.
-    chrome.runtime.sendMessage({ type: 'lfx-step', dir: msg.dir, path: msg.path }, (resp) => {
-      sendResponse(resp || { ok: false });
-    });
+  if (msg && msg.type === 'lfx-office-open') {
+    // Launch the file's native application (Word/Excel/PowerPoint) via
+    // the server's /api/open.
+    (async () => {
+      try {
+        const res = await fetch(SERVER + '/api/open', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: msg.path }),
+        });
+        const data = await res.json();
+        sendResponse({ ok: res.ok, error: data.error });
+      } catch (e) {
+        sendResponse({ ok: false, error: 'server unreachable' });
+      }
+    })();
     return true; // async response
+  }
+  if (msg && msg.type === 'lfxpv-ready') {
+    // The preview script finished loading and attached its listener:
+    // re-deliver a preview that raced ahead of it.
+    const tabId = sender.tab && sender.tab.id;
+    const pending = tabId != null && pendingPreview.get(tabId);
+    if (pending) pendingPreview.delete(tabId);
+    sendResponse(pending ? { pending: true, ...pending } : { pending: false });
+    return false;
   }
 });
 
@@ -317,10 +336,25 @@ async function showPreviewInTab({ path, name, step, tabId }) {
     chrome.tabs.create({ url: SERVER + '/api/file?path=' + encodeURIComponent(path) });
     return { ok: true, opened: 'tab' };
   }
-  chrome.tabs.sendMessage(targetId, { type: 'lfxpv-show', path, name }, () => {
-    void chrome.runtime.lastError; // tab may not have the script yet; ignore
-  });
+  deliverPreview(targetId, { path, name });
   return { ok: true, opened: 'overlay' };
+}
+
+// Deliver a preview to a tab's overlay, with retry: the first injection
+// races listener registration (executeScript resolves on script start,
+// not when listeners attach), so a failed delivery is kept pending and
+// re-delivered when the script announces lfxpv-ready.
+const pendingPreview = new Map(); // tabId -> { path, name }
+
+function deliverPreview(tabId, { path, name }) {
+  pendingPreview.set(tabId, { path, name });
+  chrome.tabs.sendMessage(tabId, { type: 'lfxpv-show', path, name }, (resp) => {
+    if (chrome.runtime.lastError || !resp) {
+      // Listener not up yet — stays pending; lfxpv-ready re-delivers.
+      return;
+    }
+    pendingPreview.delete(tabId);
+  });
 }
 
 // On browser startup, warm the server so the first panel open is instant.

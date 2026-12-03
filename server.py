@@ -113,6 +113,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.handle_create()
         elif route == "/api/delete":
             self.handle_delete()
+        elif route == "/api/open":
+            self.handle_open()
         else:
             self.send_error_json("Unknown route: " + route, 404)
 
@@ -256,6 +258,34 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_error_json("Delete failed: " + str(e), 500)
                 return
             self.send_json({"ok": True})
+
+    # Open a file with the OS default application (Word/Excel/PowerPoint
+    # launch locally). {"path": "..."}.
+    def handle_open(self):
+        body = self.read_json_body()
+        if not body or not body.get("path"):
+            self.send_error_json("path is required", 400)
+            return
+        local = safe_resolve(body["path"])
+        if not local or not os.path.exists(local):
+            self.send_error_json("Path not found: " + str(body.get("path")), 404)
+            return
+        if os.name == "nt":
+            try:
+                os.startfile(local)  # default app, no console window
+                self.send_json({"ok": True})
+            except OSError as e:
+                self.send_error_json("Open failed: " + str(e), 500)
+            return
+        # POSIX: xdg-open (Linux) / open (macOS)
+        import subprocess
+        cmd = "xdg-open" if os.path.exists("/usr/bin/xdg-open") else "open"
+        try:
+            subprocess.Popen([cmd, local], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+            self.send_json({"ok": True})
+        except OSError as e:
+            self.send_error_json("Open failed: " + str(e), 500)
 
     def do_GET(self):
         parsed = urlparse(self.path)

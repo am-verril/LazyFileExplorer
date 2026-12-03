@@ -36,16 +36,6 @@ function buildOverlay() {
 
   const bar = document.createElement('div');
   bar.id = 'lfxpv-bar';
-  const back = document.createElement('button');
-  back.type = 'button';
-  back.id = 'lfxpv-back';
-  back.title = 'Previous file (\u2190)';
-  back.textContent = '\u2190';
-  const fwd = document.createElement('button');
-  fwd.type = 'button';
-  fwd.id = 'lfxpv-fwd';
-  fwd.title = 'Next file (\u2192)';
-  fwd.textContent = '\u2192';
   const path = document.createElement('span');
   path.id = 'lfxpv-path';
   const spacer = document.createElement('span');
@@ -60,8 +50,6 @@ function buildOverlay() {
   openX.id = 'lfxpv-x';
   openX.title = 'Close preview and return to the site';
   openX.textContent = '\u2715';
-  bar.appendChild(back);
-  bar.appendChild(fwd);
   bar.appendChild(path);
   bar.appendChild(spacer);
   bar.appendChild(openBtn);
@@ -79,10 +67,8 @@ function buildOverlay() {
   overlay.addEventListener('mousedown', (e) => e.stopPropagation());
   overlay.addEventListener('mouseup', (e) => e.stopPropagation());
 
-  back.addEventListener('click', () => chrome.runtime.sendMessage({ type: 'lfxpv-step', dir: -1 }));
-  fwd.addEventListener('click', () => chrome.runtime.sendMessage({ type: 'lfxpv-step', dir: 1 }));
   openBtn.addEventListener('click', () => {
-    if (selected) window.open(SERVER + '/api/file?path=' + encodeURIComponent(selected.path), '_blank');
+    if (selected) openSelected();
   });
   openX.addEventListener('click', () => closeOverlay());
 
@@ -121,9 +107,9 @@ async function showFile(item) {
   try {
     if (ext === 'docx' || ext === 'pptx') {
       // Word/PowerPoint (modern XML formats): read-only text preview —
-      // the server extracts the text from the document's XML. Formatting
-      // and images aren't rendered; "Open in a new tab" downloads the
-      // real file for Word/PowerPoint to display.
+      // the server extracts the text from the document's XML. "Open in a
+      // new tab" launches the real application (Word/PowerPoint) via
+      // the server's /api/open.
       const text = await fetchOfficeText(item.path);
       p.content.className = 'doc';
       const pre = document.createElement('pre');
@@ -131,7 +117,7 @@ async function showFile(item) {
       p.content.appendChild(pre);
       const note = document.createElement('div');
       note.className = 'lfxpv-note';
-      note.textContent = 'Text extracted from ' + item.name + ' — open in a new tab for the full document.';
+      note.textContent = 'Text extracted from ' + item.name + ' — "Open in a new tab" launches the full application.';
       note.style.position = 'absolute';
       note.style.bottom = '8px';
       note.style.left = '0';
@@ -252,6 +238,22 @@ function fetchOfficeText(path) {
   });
 }
 
+// Open the selected file: Office documents launch their native app
+// (Word/Excel/PowerPoint) via the server's /api/open; everything else
+// opens in a real browser tab.
+const OFFICE_EXT = new Set(['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'rtf', 'odt', 'ods']);
+
+function openSelected() {
+  if (!selected) return;
+  if (OFFICE_EXT.has(extOf(selected.name))) {
+    chrome.runtime.sendMessage({ type: 'lfx-office-open', path: selected.path }, () => {
+      void chrome.runtime.lastError;
+    });
+  } else {
+    window.open(SERVER + '/api/file?path=' + encodeURIComponent(selected.path), '_blank');
+  }
+}
+
 function closeOverlay() {
   selected = null;
   removeSaveButton(pv && pv.bar);
@@ -301,6 +303,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
+// Script-ready handshake: the background may have tried to deliver a
+// preview before this listener existed (executeScript resolves when the
+// script starts, not when listeners attach). Tell it we're ready now and
+// it will re-deliver.
+chrome.runtime.sendMessage({ type: 'lfxpv-ready' }, (resp) => {
+  if (chrome.runtime.lastError) return;
+  if (resp && resp.pending) {
+    showFile({ name: resp.name, path: resp.path, kind: 'file' });
+  }
+});
+
 window.addEventListener('resize', () => { if (pv && !pv.overlay.hidden) syncBounds(); });
 
 // Keyboard: ←/→ step (the panel/worker computes the next file), Esc closes,
@@ -325,7 +338,7 @@ window.addEventListener('keydown', (e) => {
     if (e.target && e.target.id === 'lfxpv-editor') return;
     e.preventDefault();
     e.stopPropagation();
-    if (selected) window.open(SERVER + '/api/file?path=' + encodeURIComponent(selected.path), '_blank');
+    openSelected();
   }
 }, true);
 

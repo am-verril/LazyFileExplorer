@@ -97,14 +97,23 @@ async function apiList(path) {
 // ---------- Listing cache (chrome.storage.local) ----------
 
 const CACHE_KEY = 'lfx-listing-cache';
-const CACHE_MAX = 500; // folders kept; storage stays bounded
+const CACHE_MAX = 200; // folders kept — storage.local quota is 10 MB total
 
 async function cachePut(path, data) {
   try {
     const cfg = await new Promise((resolve) =>
       chrome.storage.local.get({ [CACHE_KEY]: {} }, resolve));
     const cache = cfg[CACHE_KEY] || {};
-    cache[path] = { t: Date.now(), data };
+    // Slim the listing: name/path/kind only. size/mtime bloat the cache
+    // toward the 10 MB storage quota — and once the quota trips, ALL
+    // writes to storage.local fail silently, including pin saves.
+    const slim = {
+      path: data.path,
+      entries: (data.entries || []).map((e) => ({
+        name: e.name, path: e.path, kind: e.kind,
+      })),
+    };
+    cache[path] = { t: Date.now(), data: slim };
     const keys = Object.keys(cache);
     if (keys.length > CACHE_MAX) {
       keys.sort((a, b) => cache[a].t - cache[b].t);
@@ -401,10 +410,23 @@ function loadPins() {
   });
 }
 
-function savePins() {
-  return new Promise((resolve) => {
-    chrome.storage.local.set({ pins: state.pins }, resolve);
+async function savePins() {
+  // Verify the write landed: storage.local has a quota, and set() fails
+  // silently when exceeded — losing pins without any error.
+  await new Promise((resolve) => {
+    chrome.storage.local.set({ pins: state.pins }, () => {
+      if (chrome.runtime.lastError) {
+        setStatus('Could not save pins: ' + chrome.runtime.lastError.message);
+      }
+      resolve();
+    });
   });
+  // Read-back confirmation.
+  const check = await new Promise((resolve) =>
+    chrome.storage.local.get({ pins: null }, (cfg) => resolve(cfg.pins)));
+  if (JSON.stringify(check) !== JSON.stringify(state.pins)) {
+    setStatus('Pin save failed — storage quota? Try clearing the offline cache.');
+  }
 }
 
 function renderPinRows() {
@@ -708,47 +730,57 @@ async function createEntry(parent, name, kind) {
 
 // ---------- Drag tree rows onto folders to move ----------
 
+// getData() returns '' during dragover (browsers only expose drop data on
+// drop), so the dragged path is tracked in a variable instead.
+let draggingPath = null;
+
 els.tree.addEventListener('dragstart', (e) => {
   const row = e.target.closest('.item');
   if (!row || !row.dataset.path) return;
   const kind = row.dataset.kind;
   if (kind !== 'file' && kind !== 'directory') return; // pins don't drag
+  draggingPath = row.dataset.path;
+  // text/plain lets OS drags work too; the custom type marks ours.
   e.dataTransfer.setData('application/x-lfx-path', row.dataset.path);
   e.dataTransfer.setData('text/plain', row.dataset.path);
   e.dataTransfer.effectAllowed = 'move';
   row.classList.add('dragging');
 });
 
-els.tree.addEventListener('dragend', (e) => {
-  const row = e.target.closest('.item');
-  if (row) row.classList.remove('dragging');
+els.tree.addEventListener('dragend', () => {
+  draggingPath = null;
+  els.tree.querySelectorAll('.dragging').forEach((r) => r.classList.remove('dragging'));
   els.tree.querySelectorAll('.drop-into').forEach((r) => r.classList.remove('drop-into'));
 });
 
 els.tree.addEventListener('dragover', (e) => {
   const row = e.target.closest('.item[data-kind="directory"]');
-  if (!row) return;
-  const dragged = draggedPath(e);
-  if (!dragged || !canDropInto(dragged, row.dataset.path)) return;
-  e.preventDefault();
+  if (!row || !draggingPath) return;
+  if (!canDropInto(draggingPath, row.dataset.path)) {
+    e.dataTransfer.dropEffect = 'none';
+    els.tree.querySelectorAll('.drop-into').forEach((r) => r.classList.remove('drop-into'));
+    return;
+  }
+  e.preventDefault();  // required for the drop to be allowed
+  e.stopPropagation();
   e.dataTransfer.dropEffect = 'move';
   els.tree.querySelectorAll('.drop-into').forEach((r) => r.classList.remove('drop-into'));
   row.classList.add('drop-into');
 });
 
 els.tree.addEventListener('drop', (e) => {
+  // Only handle internal drags here; OS drops go to the body handler.
+  const dragged = draggingPath || e.dataTransfer.getData('application/x-lfx-path');
+  if (!dragged) return;
   const row = e.target.closest('.item[data-kind="directory"]');
   if (!row) return;
-  const dragged = draggedPath(e);
-  if (!dragged || !canDropInto(dragged, row.dataset.path)) return;
+  if (!canDropInto(dragged, row.dataset.path)) return;
   e.preventDefault();
   e.stopPropagation();
+  draggingPath = null;
+  els.tree.querySelectorAll('.drop-into').forEach((r) => r.classList.remove('drop-into'));
   moveEntry(dragged, row.dataset.path, dragged.split('/').filter(Boolean).pop());
 });
-
-function draggedPath(e) {
-  return e.dataTransfer.getData('application/x-lfx-path') || null;
-}
 
 // No dropping a folder into itself or one of its own subfolders.
 function canDropInto(srcPath, destFolder) {
@@ -967,11 +999,14 @@ const dropHintText = document.createElement('span');
 dropHint.appendChild(dropHintText);
 els.tree.parentNode.insertBefore(dropHint, els.tree);
 
-// Visual feedback while dragging over the panel.
+// Visual feedback while dragging OS files over the panel. Internal row
+// drags (draggingPath set) are owned by the tree listeners above — this
+// body handler stays out of their way to avoid dropEffect conflicts.
 ['dragenter', 'dragover'].forEach((ev) => {
   document.body.addEventListener(ev, (e) => {
+    if (draggingPath) return; // internal drag: tree handlers own it
     e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'navigate';
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
     els.tree.classList.add('drop-target');
   });
 });
@@ -980,7 +1015,10 @@ els.tree.parentNode.insertBefore(dropHint, els.tree);
     els.tree.classList.remove('drop-target');
   });
 });
-document.body.addEventListener('drop', onDrop);
+document.body.addEventListener('drop', (e) => {
+  if (draggingPath) return; // internal drop handled by the tree listener
+  onDrop(e);
+});
 
 // Keyboard: ↑/↓ move through tree rows, Tab cycles, Enter previews the
 // focused file in the page's overlay window (Enter on the overlay, or

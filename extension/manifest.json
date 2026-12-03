@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LazyFileExplorer",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "description": "A Jupyter-style file browser in Chrome's side panel. Browse your drives and open files, served by the LazyFileExplorer local server.",
   "permissions": [
     "storage",
