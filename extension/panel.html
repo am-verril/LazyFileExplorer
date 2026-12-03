@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>LazyFileExplorer</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <div id="panel">
+    <form id="path-form">
+      <button type="button" id="nav-back" class="nav-btn" title="Back to previous folder">&#9664;</button>
+      <button type="button" id="nav-fwd" class="nav-btn" title="Forward to next folder">&#9654;</button>
+      <input id="path-input" placeholder="C:/ or / ..." spellcheck="false" autocomplete="off">
+      <button type="button" id="reload-btn" class="nav-btn" title="Reload the tree">&#8635;</button>
+      <button type="submit" id="go-btn">Go</button>
+    </form>
+    <div id="pin-box"></div>
+    <div id="tree"></div>
+    <div id="status" hidden></div>
+  </div>
+  <script src="panel.js"></script>
+</body>
+</html>

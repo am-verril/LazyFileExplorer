@@ -1,11 +1,12 @@
 // Background service worker: starts the local server via native messaging
-// when the extension needs it, and toggles the sidebar on toolbar click.
+// when the extension needs it, and opens the side panel on Ctrl+B.
+// The side panel (panel.html) is the only UI — it works on every tab,
+// including the new tab page and chrome:// pages.
 
 const NATIVE_HOST = 'com.lazyfileexplorer.host';
 const SERVER = 'http://localhost:8737';
 
 // Remember native-messaging port + pending callers while a start is in flight.
-let hostPort = null;
 let startPromise = null;
 
 async function pingServer() {
@@ -56,38 +57,162 @@ async function ensureServer() {
   return startPromise;
 }
 
-// Messages from the content script.
+// Toolbar button: always opens the side panel. Chrome handles the user
+// gesture itself — calling chrome.sidePanel.open() after an await loses the
+// gesture context and the panel silently fails to open. The panel warms
+// the server itself on first render, so no await is needed here.
+async function openPanelOnActionClick() {
+  try {
+    await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  } catch (e) {
+    // Older Chrome without setPanelBehavior: fall back to direct open in
+    // the click handler (kept below for those versions).
+  }
+}
+openPanelOnActionClick();
+chrome.runtime.onInstalled.addListener(openPanelOnActionClick);
+chrome.runtime.onStartup.addListener(openPanelOnActionClick);
+
+// Fallback for Chrome versions without setPanelBehavior: open directly on
+// click, synchronously, with no awaits in between.
+chrome.action.onClicked.addListener((tab) => {
+  try {
+    chrome.sidePanel.open({ tabId: tab && tab.id }).catch(() => {
+      chrome.sidePanel.open({}).catch(() => {});
+    });
+  } catch (e) {
+    chrome.sidePanel.open({}).catch(() => {});
+  }
+});
+
+// Ctrl+B: toggle the side panel on the active tab. Chrome has no API to
+// close a side panel from outside, so when the panel is already open the
+// command is forwarded to it and the panel closes itself (window.close()).
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== 'toggle-panel') return;
+  chrome.tabs.query({ active: true, lastFocusedWindow: true }, (tabs) => {
+    const tabId = tabs && tabs[0] && tabs[0].id;
+    const open = () => {
+      try {
+        chrome.sidePanel.open({ tabId }).catch(() => {
+          chrome.sidePanel.open({}).catch(() => {});
+        });
+      } catch (e) {
+        chrome.sidePanel.open({}).catch(() => {});
+      }
+    };
+    // Ask the already-open panel (if any) to close; if none answers, open.
+    chrome.runtime.sendMessage({ type: 'lfx-close-panel' }, (resp) => {
+      if (chrome.runtime.lastError || !resp || !resp.closed) {
+        open();
+      }
+    });
+  });
+});
+
+// Messages from the panel.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'lfx-ensure-server') {
     ensureServer().then((up) => sendResponse({ up }));
     return true; // async response
   }
-  if (msg && msg.type === 'lfx-toggle') {
-    // No-op here; toolbar toggle is handled below via action click.
+  if (msg && msg.type === 'lfx-file') {
+    proxyFile(msg.path).then(sendResponse);
+    return true; // async response
+  }
+  if (msg && msg.type === 'lfx-preview') {
+    showPreviewInTab(msg).then(sendResponse);
+    return true; // async response
+  }
+  if (msg && msg.type === 'lfxpv-step') {
+    // The overlay's ←/→ buttons: relay to the panel, which knows the
+    // current folder listing and answers with the next file to show.
+    chrome.runtime.sendMessage({ type: 'lfx-step', dir: msg.dir, path: msg.path }, (resp) => {
+      sendResponse(resp || { ok: false });
+    });
+    return true; // async response
   }
 });
 
-// Toolbar button: toggle the sidebar on the active page.
-chrome.action.onClicked.addListener(async (tab) => {
-  if (!tab || !tab.id || !tab.url || !/^https?:/i.test(tab.url)) {
-    return; // no injectable page (chrome://, file://, web store, etc.)
-  }
-  // File-viewer tabs (where PDFs render full-window) have no sidebar to
-  // toggle — the content script never builds one there.
-  let url;
-  try { url = new URL(tab.url); } catch (e) { return; }
-  if (url.origin === SERVER && url.pathname === '/api/file') {
-    return;
-  }
-  // Make sure the server is up before the sidebar tries to render.
-  await ensureServer();
-  chrome.tabs.sendMessage(tab.id, { type: 'lfx-toggle' });
-});
+// Stream a file's bytes as base64 so the preview overlay can show it as a
+// data: URL on any page regardless of the site's own permissions. Cap size
+// to keep message passing responsive; larger files open in a tab instead.
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
-// On browser startup, warm the server so the first sidebar open is instant.
+async function proxyFile(path) {
+  if (!path) return { ok: false, error: 'no path' };
+  const url = SERVER + '/api/file?path=' + encodeURIComponent(path);
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) {
+      let msg = res.statusText;
+      try { const j = await res.json(); if (j.error) msg = j.error; } catch (e) {}
+      return { ok: false, error: msg };
+    }
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > MAX_FILE_BYTES) {
+      return { ok: false, error: 'file too large to preview' };
+    }
+    const mime = res.headers.get('Content-Type') || 'application/octet-stream';
+    let b64 = '';
+    const BYTES_PER_CHUNK = 3 * 3072;
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i += BYTES_PER_CHUNK) {
+      b64 += btoa(String.fromCharCode.apply(null, bytes.subarray(i, i + BYTES_PER_CHUNK)));
+    }
+    return { ok: true, mime, b64 };
+  } catch (e) {
+    return { ok: false, error: 'server unreachable' };
+  }
+}
+
+// ---------- Preview overlay injection ----------
+
+const PREVIEW_FILES = [ 'preview.js', 'preview.css' ];
+
+async function injectPreviewScripts(tabId) {
+  try {
+    await chrome.scripting.insertCSS({ target: { tabId }, files: ['preview.css'] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['preview.js'] });
+    return true;
+  } catch (e) {
+    return false; // not an injectable page (chrome://, web store, ...)
+  }
+}
+
+// Show the preview overlay for a file in the given (or active) tab. Falls
+// back to opening the file in a real tab when the page isn't injectable.
+async function showPreviewInTab({ path, name, step, tabId }) {
+  let targetId = tabId;
+  if (!targetId) {
+    const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    targetId = tabs && tabs[0] && tabs[0].id;
+  }
+  if (!targetId) return { ok: false, error: 'no active tab' };
+
+  const injected = await injectPreviewScripts(targetId);
+  if (!injected) {
+    chrome.tabs.create({ url: SERVER + '/api/file?path=' + encodeURIComponent(path) });
+    return { ok: true, opened: 'tab' };
+  }
+  chrome.tabs.sendMessage(targetId, { type: 'lfxpv-show', path, name }, () => {
+    void chrome.runtime.lastError; // tab may not have the script yet; ignore
+  });
+  return { ok: true, opened: 'overlay' };
+}
+
+// On browser startup, warm the server so the first panel open is instant.
 chrome.runtime.onStartup.addListener(() => {
   ensureServer();
 });
 chrome.runtime.onInstalled.addListener(() => {
   ensureServer();
+  // Default pin: C:/ drive root, first in the list. The panel normalizes
+  // and merges pins on load, so this only seeds first-run storage.
+  chrome.storage.local.get({ pins: [] }, (cfg) => {
+    const pins = Array.isArray(cfg.pins) ? cfg.pins : [];
+    if (!pins.includes('C:/')) {
+      chrome.storage.local.set({ pins: ['C:/', ...pins] });
+    }
+  });
 });

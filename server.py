@@ -181,6 +181,11 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+            # Chrome names the tab after the filename here — without this
+            # header it shows "file (xx)" (the URL path, not the file).
+            self.send_header(
+                "Content-Disposition",
+                'inline; filename="%s"' % os.path.basename(local).replace('"', "'"))
             self.end_headers()
             try:
                 while True:

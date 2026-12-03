@@ -1,35 +1,34 @@
 {
   "manifest_version": 3,
-  "name": "LazyFileExplorer Sidebar",
-  "version": "2.0.0",
-  "description": "A Jupyter-style file browser sidebar on any Chrome page. Browse your drives and open files, served by the LazyFileExplorer local server.",
+  "name": "LazyFileExplorer",
+  "version": "3.3.0",
+  "description": "A Jupyter-style file browser in Chrome's side panel. Browse your drives and open files, served by the LazyFileExplorer local server.",
   "permissions": [
     "storage",
-    "nativeMessaging"
+    "nativeMessaging",
+    "sidePanel",
+    "scripting",
+    "tabs"
   ],
   "host_permissions": [
     "http://localhost:8737/*"
   ],
-  "content_scripts": [
-    {
-      "matches": [
-        "http://*/*",
-        "https://*/*"
-      ],
-      "js": [
-        "sidebar.js"
-      ],
-      "css": [
-        "sidebar.css"
-      ],
-      "run_at": "document_idle"
+  "commands": {
+    "toggle-panel": {
+      "suggested_key": {
+        "default": "Ctrl+B"
+      },
+      "description": "Open the LazyFileExplorer side panel"
     }
-  ],
+  },
   "background": {
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Toggle LazyFileExplorer sidebar"
+    "default_title": "Open LazyFileExplorer"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
   },
   "key": "MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCNl0e7BMn6lfsOVU18qGvUPtOEtgePzxSKnrjlb4X8pSAAJ+apR5E0kbi7rXAZA1nT3aMJoRZ0OhFrTsGuOmtuUkl7fypH1hRN7L0OyFQ+VKBBuA+JyaiQJUx2Q4HujE/inSdKbypzCwxdDSe6petNZcr3S8gPQM4mbg2huM0jniGAG6C+q3qNcuFSDL1iG6DlTncSNLO6H97YKy+SAY1s75JgNuPflb9ENwawQzmJGkaT2mp45fv1szFks6C2EiQM3FR1OCmJEBtSIlS68NLRYPvrWCnCd3wTUlu5NsSb/n/9+lDllWnyYrCmminf60haM01IYRLhTv6pZ2CoJIqTAgMBAAECggEAC7jMEqRa2rv/6zfbEMiAsZmVH6+FZyQMEOdpam7JKn+6uBViXmR//CVapDu/kNKOMgc8FosxG+SSyWd28Vpn+nVYtmvYr3AxtIg2cdRz5PuGKOqsBQqedRCH1ZXRJyAtA0qVx7vCr+a1dB6nfPRJGEDZ6yjPvABWQ/UCFX/PIkID+PxCPxCh9MZtLIvURag0ocUsB+wqHlmzMtOVgnMM81ZEYz733SiOHisCMvNFCJHN8t/rfSrK/beq+vV5vjCVlHz2gwE6jDSL0RNku3wei3Dd/BpLlDHwN3Jc4w/7b5cwo5B5vJ3ZRvDQOCi0jc2PIPQgKxfqhXMVoLGyBXOrwQKBgQDHJQLqJ4OKJxokpJOF4VZMogNRK3DhdaV5S1WxbqffG1xbA9NB3ORk9ro+rmIRQc59gIynHe9hsU7C+EnZSzFDxIxUw9bQat71OA6d040sL/gG7+6cRCcpH9UPWgF6AuCVRhDxbsr75YMRzsxiesChUL23XP+1ZlXvZ90yk9b6vwKBgQC2A9CKHmF+JhVN8FBWAggb2eT1HlG6q5Lb8APUhT1S0hCf7JNGFzUWCnicnn94C6KZESO29fU8esYDGR8yEYjmFSiZs7uadz37VWCFDico9C3aecam2uk3tTx4lPTj8k1kSOIGvq44EpaBqAxKv+LZ/XQF1p2SJgERV7EBuqZJLQKBgQCZN+G5NHOhPJqBrNoP/KKATXqN3gV4giKxYwPogwHHx25UXGoS15gmEiqThWnQazgrGVeeUIrYOCooGg3/kDm0MSnjIdZJ/p/SPbIJPjX01GdZNwr30fvrSSGNMSvHqyUN1J2+lAa6rggdEGXyMw24T73XsUbQU480pk3q1xJlUwKBgDd8DjQscrfL0C7EFRlC4UnsMFlwdqWa69fT4LcGLt1yX9MAgRyasnoXkxDbWCw2D8jtap+5dpqLKpWDMPlIUx0gUhIYshWyR9i3/AZTfCiF1vyEpsPyc6mhu99eORDLqj/p380Cj4VUVUENA0I+IF8nXhjxhXMp1qV8v96xEUO5AoGBAJ0iuLB9Wmuffes/OTSV3epYq+p4PSb20icmfgegmIapo+WhPx9L+Seqezv2OtJSA6t6sdLXBzx8jyWQT0MzooU4ByzB3f3RpnSkLQNOE/pqjYkI9a0q6zTIK50bNjxYEnvzOWl01mZISnrZSvwh6bo+fOoGlDKVcErrkaTxklPq"
 }
