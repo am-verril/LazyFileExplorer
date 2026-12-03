@@ -25,10 +25,16 @@
       <button type="button" id="sort-dir" data-dir="asc">Ascending</button>
       <button type="button" id="sort-dir-desc" data-dir="desc">Descending</button>
     </div>
-    <!-- Right-click context menu (tree rows) -->
+    <!-- Right-click context menu (tree rows and empty area) -->
     <div id="ctx-menu" hidden>
+      <button type="button" id="ctx-open">Open</button>
+      <div class="sort-sep"></div>
       <button type="button" id="ctx-rename">Rename…</button>
       <button type="button" id="ctx-move">Move to…</button>
+      <button type="button" id="ctx-delete">Delete</button>
+      <div class="sort-sep"></div>
+      <button type="button" id="ctx-newfolder">New Folder</button>
+      <button type="button" id="ctx-newtext">New Text Document</button>
     </div>
     <div id="pin-box"></div>
     <div id="tree"></div>

@@ -276,6 +276,7 @@ async function renderDir(item, container, isRoot = false) {
   const row = document.createElement('div');
   row.className = 'item' + (state.activePath === item.path ? ' active' : '');
   row.tabIndex = -1;
+  row.draggable = true;   // drag onto folder rows to move
   row.dataset.path = item.path;
   row.dataset.kind = 'directory';
   const arrow = isExpanded ? '\u25BC' : '\u25B6';
@@ -328,6 +329,7 @@ function makeFileRow(item) {
   const row = document.createElement('div');
   row.className = 'item' + (state.activePath === item.path ? ' active' : '');
   row.tabIndex = -1;
+  row.draggable = true;   // drag onto folder rows to move
   row.dataset.path = item.path;
   row.dataset.kind = 'file';
   row.innerHTML =
@@ -538,27 +540,39 @@ function goTo(path) {
   renderTree();
 }
 
-// ---------- Context menu: Rename / Move to ----------
+// ---------- Context menu: Open / Rename / Move / Delete / New ----------
 
 const ctxMenu = document.getElementById('ctx-menu');
 let ctxTarget = null; // { name, path, kind } of the right-clicked row
 
-// Right-click any tree row (folder or file) opens the context menu.
+// Right-click a tree row: full menu. Right-click empty tree space: only
+// New Folder / New Text Document (created inside the active folder).
 els.tree.addEventListener('contextmenu', (e) => {
-  const row = e.target.closest('.item');
-  if (!row || !row.dataset.path) return;
   e.preventDefault();
   e.stopPropagation();
-  ctxTarget = { name: row.querySelector('.name').textContent, path: row.dataset.path, kind: row.dataset.kind };
+  const row = e.target.closest('.item');
+  if (row && row.dataset.path) {
+    ctxTarget = { name: row.querySelector('.name').textContent, path: row.dataset.path, kind: row.dataset.kind };
+    setCtxItemEnabled(true);
+    row.classList.add('ctx-source');
+  } else {
+    ctxTarget = null;
+    setCtxItemEnabled(false);
+  }
   ctxMenu.hidden = false;
-  // Position near the cursor, clamped inside the panel.
   const rect = ctxMenu.getBoundingClientRect();
   const x = Math.min(e.clientX, document.documentElement.clientWidth - rect.width - 4);
   const y = Math.min(e.clientY, document.documentElement.clientHeight - rect.height - 4);
   ctxMenu.style.left = x + 'px';
   ctxMenu.style.top = y + 'px';
-  row.classList.add('ctx-source');
 });
+
+function setCtxItemEnabled(onRow) {
+  for (const id of ['ctx-open', 'ctx-rename', 'ctx-move', 'ctx-delete']) {
+    const b = document.getElementById(id);
+    if (b) b.hidden = !onRow;
+  }
+}
 
 function hideCtxMenu() {
   ctxMenu.hidden = true;
@@ -570,6 +584,21 @@ document.addEventListener('click', (e) => {
 });
 ctxMenu.addEventListener('click', (e) => {
   e.stopPropagation();
+});
+
+// The folder that receives "New Folder"/"New Text": the right-clicked
+// folder itself, the file's parent, or the active folder.
+function targetParentFolder() {
+  if (!ctxTarget) return state.activePath || DEFAULT_PIN;
+  if (ctxTarget.kind === 'directory') return ctxTarget.path;
+  return parentOf(ctxTarget.path) || DEFAULT_PIN;
+}
+
+document.getElementById('ctx-open').addEventListener('click', () => {
+  hideCtxMenu();
+  if (!ctxTarget) return;
+  if (ctxTarget.kind === 'directory') jumpTo(ctxTarget.path);
+  else if (ctxTarget.kind === 'file') previewInPage(ctxTarget);
 });
 
 document.getElementById('ctx-rename').addEventListener('click', () => {
@@ -590,6 +619,30 @@ document.getElementById('ctx-move').addEventListener('click', () => {
   moveEntry(ctxTarget.path, dest.trim(), ctxTarget.name);
 });
 
+document.getElementById('ctx-delete').addEventListener('click', async () => {
+  hideCtxMenu();
+  if (!ctxTarget) return;
+  const ok = await showConfirm('Delete', 'Delete "' + ctxTarget.name + '"? Goes to the Recycle Bin when available.');
+  if (!ok) return;
+  deleteEntry(ctxTarget.path, ctxTarget.name);
+});
+
+document.getElementById('ctx-newfolder').addEventListener('click', async () => {
+  hideCtxMenu();
+  const parent = targetParentFolder();
+  const name = await showPrompt('New Folder', 'Folder name:', 'New folder');
+  if (!name) return;
+  createEntry(parent, name.trim(), 'folder');
+});
+
+document.getElementById('ctx-newtext').addEventListener('click', async () => {
+  hideCtxMenu();
+  const parent = targetParentFolder();
+  const name = await showPrompt('New Text Document', 'File name:', 'New document.txt');
+  if (!name) return;
+  createEntry(parent, name.trim(), 'text');
+});
+
 async function moveEntry(srcPath, dest, name) {
   try {
     const res = await fetch(SERVER + '/api/move', {
@@ -603,12 +656,139 @@ async function moveEntry(srcPath, dest, name) {
       return;
     }
     setStatus('Moved ' + name);
-    // Refresh the affected folders: old parent and new destination.
     state.root = null;
     renderTree({ keepScroll: false });
   } catch (e) {
     setStatus('Move failed: ' + e.message);
   }
+}
+
+async function deleteEntry(path, name) {
+  try {
+    const res = await fetch(SERVER + '/api/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus(data.error || 'Delete failed');
+      return;
+    }
+    setStatus('Deleted ' + name);
+    state.root = null;
+    renderTree({ keepScroll: false });
+  } catch (e) {
+    setStatus('Delete failed: ' + e.message);
+  }
+}
+
+async function createEntry(parent, name, kind) {
+  try {
+    const res = await fetch(SERVER + '/api/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parent, name, kind }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus(data.error || 'Create failed');
+      return;
+    }
+    setStatus('Created ' + name);
+    // Show the new entry: expand its parent and reveal it.
+    state.expanded.add(parent);
+    state.revealTarget = kind === 'folder' ? data.path : parent;
+    state.root = null;
+    renderTree({ keepScroll: false });
+  } catch (e) {
+    setStatus('Create failed: ' + e.message);
+  }
+}
+
+// ---------- Drag tree rows onto folders to move ----------
+
+els.tree.addEventListener('dragstart', (e) => {
+  const row = e.target.closest('.item');
+  if (!row || !row.dataset.path) return;
+  const kind = row.dataset.kind;
+  if (kind !== 'file' && kind !== 'directory') return; // pins don't drag
+  e.dataTransfer.setData('application/x-lfx-path', row.dataset.path);
+  e.dataTransfer.setData('text/plain', row.dataset.path);
+  e.dataTransfer.effectAllowed = 'move';
+  row.classList.add('dragging');
+});
+
+els.tree.addEventListener('dragend', (e) => {
+  const row = e.target.closest('.item');
+  if (row) row.classList.remove('dragging');
+  els.tree.querySelectorAll('.drop-into').forEach((r) => r.classList.remove('drop-into'));
+});
+
+els.tree.addEventListener('dragover', (e) => {
+  const row = e.target.closest('.item[data-kind="directory"]');
+  if (!row) return;
+  const dragged = draggedPath(e);
+  if (!dragged || !canDropInto(dragged, row.dataset.path)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  els.tree.querySelectorAll('.drop-into').forEach((r) => r.classList.remove('drop-into'));
+  row.classList.add('drop-into');
+});
+
+els.tree.addEventListener('drop', (e) => {
+  const row = e.target.closest('.item[data-kind="directory"]');
+  if (!row) return;
+  const dragged = draggedPath(e);
+  if (!dragged || !canDropInto(dragged, row.dataset.path)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  moveEntry(dragged, row.dataset.path, dragged.split('/').filter(Boolean).pop());
+});
+
+function draggedPath(e) {
+  return e.dataTransfer.getData('application/x-lfx-path') || null;
+}
+
+// No dropping a folder into itself or one of its own subfolders.
+function canDropInto(srcPath, destFolder) {
+  if (srcPath === destFolder) return false;
+  const norm = (p) => p.replace(/\/+$/, '');
+  const src = norm(srcPath);
+  const dest = norm(destFolder);
+  return !(dest + '/').startsWith(src + '/');
+}
+
+// Confirm dialog (pair of showPrompt).
+function showConfirm(title, message) {
+  const overlay = document.createElement('div');
+  overlay.id = 'lfx-dialog';
+  overlay.innerHTML =
+    '<div class="dialog-box">' +
+    '<div class="dialog-title"></div>' +
+    '<div class="dialog-message"></div>' +
+    '<div class="dialog-row">' +
+    '<button class="dialog-cancel">Cancel</button>' +
+    '<button class="dialog-ok">OK</button>' +
+    '</div></div>';
+  overlay.querySelector('.dialog-title').textContent = title;
+  overlay.querySelector('.dialog-message').textContent = message;
+  document.body.appendChild(overlay);
+  return new Promise((resolve) => {
+    overlay.querySelector('.dialog-cancel').addEventListener('click', () => {
+      overlay.remove(); resolve(false);
+    });
+    overlay.querySelector('.dialog-ok').addEventListener('click', () => {
+      overlay.remove(); resolve(true);
+    });
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) { overlay.remove(); resolve(false); }
+    });
+    const esc = (e) => {
+      if (e.key === 'Escape') { overlay.remove(); resolve(false); document.removeEventListener('keydown', esc); }
+    };
+    document.addEventListener('keydown', esc);
+  });
 }
 
 // Minimal prompt dialog (extension pages can't use window.prompt).

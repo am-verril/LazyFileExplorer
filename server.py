@@ -109,6 +109,10 @@ class Handler(SimpleHTTPRequestHandler):
         route = parsed.path
         if route == "/api/move":
             self.handle_move()
+        elif route == "/api/create":
+            self.handle_create()
+        elif route == "/api/delete":
+            self.handle_delete()
         else:
             self.send_error_json("Unknown route: " + route, 404)
 
@@ -180,6 +184,78 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error_json("Save failed: " + str(e), 500)
             return
         self.send_json({"ok": True})
+
+    # Create: {"parent": "folder", "name": "...", "kind": "folder"|"text"}.
+    # Text creates an empty .txt if no extension is given. Refuses to
+    # overwrite anything that exists.
+    def handle_create(self):
+        body = self.read_json_body()
+        if not body or not body.get("parent") or not body.get("name"):
+            self.send_error_json("parent and name are required", 400)
+            return
+        parent = safe_resolve(body["parent"])
+        if not parent or not os.path.isdir(parent):
+            self.send_error_json("Not a folder: " + str(body.get("parent")), 400)
+            return
+        name = os.path.basename(body["name"].strip())
+        if not name or name in (".", "..") or "/" in name or "\\" in name:
+            self.send_error_json("Invalid name: " + str(body.get("name")), 400)
+            return
+        kind = body.get("kind") or "folder"
+        if kind == "text" and "." not in name:
+            name += ".txt"
+        dest = os.path.join(parent, name)
+        if os.path.exists(dest):
+            self.send_error_json("Already exists: " + dest, 409)
+            return
+        try:
+            if kind == "text":
+                with open(dest, "w", encoding="utf-8") as f:
+                    f.write("")
+            else:
+                os.mkdir(dest)
+        except PermissionError:
+            self.send_error_json("Permission denied: " + dest, 403)
+            return
+        except OSError as e:
+            self.send_error_json("Create failed: " + str(e), 500)
+            return
+        self.send_json({"ok": True, "path": dest.replace("\\", "/")})
+
+    # Delete: {"path": "..."} — files, empty folders, or folders with
+    # contents (like Explorer). Sends the path to the recycle bin when
+    # possible so deletes are recoverable.
+    def handle_delete(self):
+        body = self.read_json_body()
+        if not body or not body.get("path"):
+            self.send_error_json("path is required", 400)
+            return
+        local = safe_resolve(body["path"])
+        if not local or not os.path.exists(local):
+            self.send_error_json("Path not found: " + str(body.get("path")), 404)
+            return
+        # Refuse drive roots: deleting C:/ is never intended.
+        if local.rstrip("\\/").endswith(":"):
+            self.send_error_json("Refusing to delete a drive root", 400)
+            return
+        if send2trash(local):
+            self.send_json({"ok": True})
+        else:
+            # No recycle bin available (send2trash missing or failed):
+            # permanent delete, but only after the caller confirmed.
+            try:
+                if os.path.isdir(local):
+                    import shutil
+                    shutil.rmtree(local)
+                else:
+                    os.remove(local)
+            except PermissionError:
+                self.send_error_json("Permission denied: " + local, 403)
+                return
+            except OSError as e:
+                self.send_error_json("Delete failed: " + str(e), 500)
+                return
+            self.send_json({"ok": True})
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -289,6 +365,23 @@ class Handler(SimpleHTTPRequestHandler):
         if not local or not os.path.isfile(local):
             self.send_error_json("File not found: " + str(self.query_path()), 404)
             return
+        # Office documents: extract the text (docx/pptx are ZIP+XML).
+        if os.path.splitext(local)[1].lower() in (".docx", ".pptx"):
+            text = extract_office_text(local)
+            if text is None:
+                self.send_error_json(
+                    "Could not extract text from " + os.path.basename(local), 422)
+                return
+            data = text.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except (ConnectionAbortedError, BrokenPipeError):
+                pass
+            return
         try:
             with open(local, "rb") as f:
                 data = f.read(2 * 1024 * 1024)
@@ -303,6 +396,82 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(data)
         except (ConnectionAbortedError, BrokenPipeError):
             pass
+
+
+def send2trash(path):
+    """Move a path to the OS recycle bin if the send2trash package is
+    available. Returns True when it succeeded; the caller falls back to a
+    permanent delete otherwise."""
+    try:
+        from send2trash import send2trash as s2t
+    except ImportError:
+        return False
+    try:
+        s2t(path)
+        return True
+    except Exception:
+        return False
+
+
+# ---------- Office document text extraction ----------
+# .docx/.pptx are ZIP archives of XML; the standard library can pull the
+# text out. Old binary .doc/.ppt formats are not supported.
+
+OFFICE_TEXT_PARTS = {
+    ".docx": ["word/document.xml", "word/footnotes.xml", "word/endnotes.xml"],
+    ".pptx": None,  # slide parts discovered dynamically
+}
+
+def extract_office_text(path, max_chars=500000):
+    """Extract readable text from a .docx/.pptx as plain text, or None."""
+    import zipfile
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in OFFICE_TEXT_PARTS and ext != ".pptx":
+        return None
+    try:
+        with zipfile.ZipFile(path) as z:
+            if ext == ".pptx":
+                names = sorted(n for n in z.namelist()
+                               if n.startswith("ppt/slides/slide")
+                               and n.endswith(".xml"))
+            else:
+                names = [n for n in OFFICE_TEXT_PARTS.get(ext, [])
+                         if n in z.namelist()]
+                if not names:
+                    return None
+            out = []
+            for nname in names:
+                xml = z.read(nname).decode("utf-8", "replace")
+                # Paragraph/slide boundaries become newlines; tags removed.
+                for tag in ("</w:p>", "</a:p>"):
+                    xml = xml.replace(tag, "\n")
+                # Keep only tag contents: crude but effective token walk.
+                text = []
+                i = 0
+                while i < len(xml):
+                    lt = xml.find("<", i)
+                    if lt == -1:
+                        break
+                    gt = xml.find(">", lt)
+                    if gt == -1:
+                        break
+                    # Text between this tag's close and the next tag's open.
+                    nxt = xml.find("<", gt + 1)
+                    if nxt == -1:
+                        nxt = len(xml)
+                    chunk = xml[gt + 1:nxt]
+                    if chunk.strip():
+                        text.append(chunk)
+                    i = gt + 1
+                joined = "".join(text)
+                if joined.strip():
+                    if ext == ".pptx" and out:
+                        out.append("\n---\n")  # slide separator
+                    out.append(joined)
+            result = "\n".join(out)
+            return result[:max_chars] if result else None
+    except (zipfile.BadZipFile, OSError):
+        return None
 
 
 def shutil_disk_free(path):

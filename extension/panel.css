@@ -304,3 +304,19 @@ body {
 .dialog-cancel { background: #2a2d2e; color: #cccccc; border: 1px solid #333; }
 .dialog-ok { background: #1a73e8; color: #fff; border: none; }
 .dialog-row button:hover { filter: brightness(1.2); }
+
+/* Drag rows onto folders: folder being dragged over highlights. */
+.item.drop-into {
+  background: #1a73e8;
+  color: #fff;
+}
+.item.drop-into .name, .item.drop-into .icon { color: #fff; }
+.item.dragging { opacity: 0.5; }
+
+/* Dialog message (confirm) */
+.dialog-message {
+  font-size: 12px;
+  color: #cccccc;
+  line-height: 1.5;
+  margin-bottom: 4px;
+}

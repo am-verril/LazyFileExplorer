@@ -113,10 +113,32 @@ async function showFile(item) {
   p.path.title = item.path;
   p.content.className = '';
   p.content.innerHTML = '';
+  // Clear any leftover docx/pptx extraction note.
+  const oldNote = p.overlay.querySelector('.lfxpv-note');
+  if (oldNote) oldNote.remove();
 
   const ext = extOf(item.name);
   try {
-    if (IMAGE_EXT.has(ext)) {
+    if (ext === 'docx' || ext === 'pptx') {
+      // Word/PowerPoint (modern XML formats): read-only text preview —
+      // the server extracts the text from the document's XML. Formatting
+      // and images aren't rendered; "Open in a new tab" downloads the
+      // real file for Word/PowerPoint to display.
+      const text = await fetchOfficeText(item.path);
+      p.content.className = 'doc';
+      const pre = document.createElement('pre');
+      pre.textContent = text;
+      p.content.appendChild(pre);
+      const note = document.createElement('div');
+      note.className = 'lfxpv-note';
+      note.textContent = 'Text extracted from ' + item.name + ' — open in a new tab for the full document.';
+      note.style.position = 'absolute';
+      note.style.bottom = '8px';
+      note.style.left = '0';
+      note.style.right = '0';
+      note.style.padding = '8px';
+      p.overlay.appendChild(note);
+    } else if (IMAGE_EXT.has(ext)) {
       const resp = await apiFile(item.path);
       const img = document.createElement('img');
       img.src = 'data:' + resp.mime + ';base64,' + resp.b64;
@@ -208,10 +230,36 @@ async function saveEditor() {
   }
 }
 
+// Word/PowerPoint text: fetched via the background worker (the overlay
+// runs on arbitrary sites; the worker holds the localhost permission).
+function fetchOfficeText(path) {
+  return new Promise((resolve, reject) => {
+    try {
+      chrome.runtime.sendMessage({ type: 'lfx-office-text', path }, (resp) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        if (!resp || !resp.ok) {
+          reject(new Error((resp && resp.error) || 'extraction failed'));
+          return;
+        }
+        resolve(resp.text);
+      });
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
 function closeOverlay() {
   selected = null;
   removeSaveButton(pv && pv.bar);
-  if (pv) pv.overlay.hidden = true;
+  if (pv) {
+    pv.overlay.hidden = true;
+    const oldNote = pv.overlay.querySelector('.lfxpv-note');
+    if (oldNote) oldNote.remove();
+  }
 }
 
 function apiFile(path) {

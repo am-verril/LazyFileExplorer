@@ -8,7 +8,13 @@ side of your Chrome Window.
 
 - Save a few clicks (by not having to open your File Explorer)
 - Preview images, PDFs, and text files on a Chrome tab.
+- Edit text files right in the preview (word wrap, Ctrl+S to save).
+- Read Word (.docx) and PowerPoint (.pptx) documents as extracted text.
 - Pin your favorite folders.
+- Organize files: drag rows onto folders to move them, right-click for
+  Rename / Move to / Delete, and create New Folders and Text Documents.
+  Deletes go to the Recycle Bin when the optional `pip install Send2Trash`
+  package is present (otherwise permanent, after a confirm dialog).
 
 ## Prerequisites
 

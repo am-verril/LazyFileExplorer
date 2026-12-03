@@ -182,6 +182,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     proxyFile(msg.path).then(sendResponse);
     return true; // async response
   }
+  if (msg && msg.type === 'lfx-office-text') {
+    // docx/pptx text extraction: /api/text on the local server.
+    (async () => {
+      try {
+        const res = await fetch(SERVER + '/api/text?path=' + encodeURIComponent(msg.path));
+        if (!res.ok) {
+          let err = res.statusText;
+          try { const j = await res.json(); if (j.error) err = j.error; } catch (e) {}
+          sendResponse({ ok: false, error: err });
+          return;
+        }
+        sendResponse({ ok: true, text: await res.text() });
+      } catch (e) {
+        sendResponse({ ok: false, error: 'server unreachable' });
+      }
+    })();
+    return true; // async response
+  }
   if (msg && msg.type === 'lfx-save') {
     proxySave(msg.path, msg.content).then(sendResponse);
     return true; // async response
