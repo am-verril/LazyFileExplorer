@@ -29,24 +29,70 @@ offline: nothing you do here touches the internet.
 
 ## Prerequisites
 
+Before the panel can show your files, two one-time things are needed:
+
 1. **Google Chrome** (or a Chromium-based browser that supports side
    panels), on your preferred OS.
 2. **Python 3** installed and on your PATH. The helper program is a
    single Python file using only the standard library — `python` must be
-   runnable from a command prompt. (Check with `python --version`.)
+   runnable from a command prompt. (Check with `python --version`. The
+   installer from [python.org](https://python.org) has a checkbox for
+   this: *Add python to PATH*.)
+3. **Git**, to download the repository. (Get it from
+   [git-scm.com](https://git-scm.com); the installer's defaults are fine.)
 
-## One-time setup
+## Installation
 
-1. **Load the extension**: open `chrome://extensions`, turn on *Developer
-   mode*, click *Load unpacked*, and select this repository's `extension/`
-   folder.
-2. **Register the native host** so Chrome is allowed to start the helper
-   program. On Windows, from a terminal, replacing `<REPO>` with this
-   folder's absolute path:
-   ```python
-   python -c "import winreg; k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\Google\Chrome\NativeMessagingHosts\com.lazyfileexplorer.host'); winreg.SetValueEx(k, None, 0, winreg.REG_SZ, r'<REPO>\native\com.lazyfileexplorer.host.json')"
-   ```
-3. **Reload the extension** after changing any file in `extension/`.
+Open a terminal (Windows: press the Start button, type `cmd`, press
+Enter), then run these commands one by one.
+
+**Step 1 — download the repository:**
+
+```
+git clone https://github.com/am-verril/LazyFileExplorer.git
+```
+
+This creates a `LazyFileExplorer` folder inside whatever folder the
+terminal was in (on Windows, typically `C:\Users\<you>\LazyFileExplorer`).
+
+No Git? Download it as a ZIP instead: open
+<https://github.com/am-verril/LazyFileExplorer>, click the green **Code**
+button, **Download ZIP**, then right-click the ZIP → *Extract all…*.
+Everything below works the same — just skip the `cd` into a folder you
+didn't clone.
+
+**Step 2 — go into the folder:**
+
+```
+cd LazyFileExplorer
+```
+
+**Step 3 — run the one-time setup:**
+
+```
+python install.py
+```
+
+This writes the native-messaging manifest with your machine's paths and
+registers it with Chrome (current user only — no admin rights needed,
+nothing is installed outside the repository folder). It takes a few
+seconds and is safe to re-run anytime.
+
+**Step 4 — load the extension in Chrome:**
+
+1. Open `chrome://extensions` in Chrome.
+2. Turn on **Developer mode** (toggle, top right).
+3. Click **Load unpacked**.
+4. Select the `extension` folder *inside* the repository
+   (e.g. `C:\Users\<you>\LazyFileExplorer\extension`).
+
+**Step 5 — you're done.** Press **Ctrl+B** on any page (or click the
+LazyFileExplorer toolbar icon) and the file panel opens. Chrome handles
+everything from here — including starting the helper program
+automatically whenever it's needed.
+
+> **Updating:** `git pull`, run `python install.py` again, then click the
+> ↻ reload button on the LazyFileExplorer card in `chrome://extensions`.
 
 ## Daily use
 
@@ -76,6 +122,7 @@ offline: nothing you do here touches the internet.
 ## Architecture
 
 ```
+install.py           One-time setup: writes the native-host manifest and registers it
 extension/            Chrome extension
   manifest.json         sidePanel + nativeMessaging + scripting + Ctrl+B command
   panel.html/js/css     the side panel: file tree, pins, navigation
