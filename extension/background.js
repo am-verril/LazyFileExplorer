@@ -179,7 +179,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
   if (msg && msg.type === 'lfx-file') {
-    proxyFile(msg.path, msg.route).then(sendResponse);
+    proxyFile(msg.path).then(sendResponse);
     return true; // async response
   }
   if (msg && msg.type === 'lfx-office-text') {
@@ -280,10 +280,9 @@ async function proxyMove(path, to) {
   }
 }
 
-async function proxyFile(path, route) {
+async function proxyFile(path) {
   if (!path) return { ok: false, error: 'no path' };
-  const r = route || '/api/file';
-  const url = SERVER + r + '?path=' + encodeURIComponent(path);
+  const url = SERVER + '/api/file?path=' + encodeURIComponent(path);
   try {
     const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) {
