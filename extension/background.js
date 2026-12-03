@@ -182,6 +182,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     proxyFile(msg.path).then(sendResponse);
     return true; // async response
   }
+  if (msg && msg.type === 'lfx-save') {
+    proxySave(msg.path, msg.content).then(sendResponse);
+    return true; // async response
+  }
+  if (msg && msg.type === 'lfx-move') {
+    proxyMove(msg.path, msg.to).then(sendResponse);
+    return true; // async response
+  }
   if (msg && msg.type === 'lfx-preview') {
     showPreviewInTab(msg).then(sendResponse);
     return true; // async response
@@ -200,6 +208,40 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // data: URL on any page regardless of the site's own permissions. Cap size
 // to keep message passing responsive; larger files open in a tab instead.
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
+
+// Write text content to a file (text-editing save).
+async function proxySave(path, content) {
+  if (!path) return { ok: false, error: 'no path' };
+  try {
+    const res = await fetch(SERVER + '/api/save', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, content: content || '' }),
+    });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: data.error || res.statusText };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: 'server unreachable' };
+  }
+}
+
+// Rename/move an entry. Refuses to overwrite (the server enforces it).
+async function proxyMove(path, to) {
+  if (!path || !to) return { ok: false, error: 'path and to are required' };
+  try {
+    const res = await fetch(SERVER + '/api/move', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, to }),
+    });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: data.error || res.statusText };
+    return { ok: true, path: data.path };
+  } catch (e) {
+    return { ok: false, error: 'server unreachable' };
+  }
+}
 
 async function proxyFile(path) {
   if (!path) return { ok: false, error: 'no path' };

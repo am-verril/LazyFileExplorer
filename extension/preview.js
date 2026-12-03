@@ -108,6 +108,7 @@ async function showFile(item) {
   selected = item;
   syncBounds();
   p.overlay.hidden = false;
+  removeSaveButton(p.bar);  // only text files get one
   p.path.textContent = item.path;
   p.path.title = item.path;
   p.content.className = '';
@@ -129,12 +130,20 @@ async function showFile(item) {
       p.content.className = 'doc';
       p.content.appendChild(frame);
     } else if (TEXT_EXT.has(ext)) {
+      // Text files get an editable textarea; a Save button appears in the
+      // bar and Ctrl+S works inside it. Saves POST to /api/save.
       const resp = await apiFile(item.path);
       const text = atob(resp.b64);
-      const pre = document.createElement('pre');
-      pre.textContent = text;
-      p.content.className = 'doc';
-      p.content.appendChild(pre);
+      p.content.className = 'doc edit';
+      const ta = document.createElement('textarea');
+      ta.id = 'lfxpv-editor';
+      ta.value = text;
+      ta.spellcheck = false;
+      ta.dataset.path = item.path;
+      ta.dataset.orig = text;
+      p.content.appendChild(ta);
+      addSaveButton(p.bar);
+      ta.focus();
     } else {
       const note = document.createElement('div');
       note.className = 'lfxpv-note';
@@ -149,8 +158,59 @@ async function showFile(item) {
   }
 }
 
+// Save button injected into the preview bar for text files.
+function addSaveButton(bar) {
+  removeSaveButton(bar);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'lfxpv-save';
+  btn.title = 'Save (Ctrl+S)';
+  btn.textContent = 'Save';
+  btn.addEventListener('click', saveEditor);
+  // Insert before the ✕ so it sits at the bar's right end.
+  const x = bar.querySelector('#lfxpv-x');
+  bar.insertBefore(btn, x);
+}
+
+function removeSaveButton(bar) {
+  const old = (bar || document).querySelector('#lfxpv-save');
+  if (old) old.remove();
+}
+
+async function saveEditor() {
+  const ta = document.getElementById('lfxpv-editor');
+  if (!ta) return;
+  const btn = document.getElementById('lfxpv-save');
+  if (btn) { btn.textContent = 'Saving\u2026'; }
+  try {
+    // The page overlay can't reach localhost cross-origin with POST
+    // preflight-less JSON easily on every site; route through the
+    // background worker, which holds the host permission.
+    const resp = await new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage(
+        { type: 'lfx-save', path: ta.dataset.path, content: ta.value },
+        (r) => {
+          if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+          else if (!r || !r.ok) reject(new Error((r && r.error) || 'save failed'));
+          else resolve(r);
+        });
+    });
+    ta.dataset.orig = ta.value;
+    if (btn) { btn.textContent = 'Saved \u2713'; }
+    setTimeout(() => { if (btn) btn.textContent = 'Save'; }, 1500);
+  } catch (e) {
+    if (btn) { btn.textContent = 'Save failed'; }
+    const note = document.createElement('div');
+    note.className = 'lfxpv-note';
+    note.textContent = 'Save failed: ' + e.message;
+    pv.content.appendChild(note);
+    setTimeout(() => note.remove(), 3000);
+  }
+}
+
 function closeOverlay() {
   selected = null;
+  removeSaveButton(pv && pv.bar);
   if (pv) pv.overlay.hidden = true;
 }
 
@@ -196,14 +256,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 window.addEventListener('resize', () => { if (pv && !pv.overlay.hidden) syncBounds(); });
 
 // Keyboard: ←/→ step (the panel/worker computes the next file), Esc closes,
-// Enter opens the real tab.
+// Enter opens the real tab, Ctrl+S saves the text editor.
 window.addEventListener('keydown', (e) => {
   if (!pv || pv.overlay.hidden) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    const ta = document.getElementById('lfxpv-editor');
+    if (ta) {
+      e.preventDefault();
+      e.stopPropagation();
+      saveEditor();
+    }
+    return;
+  }
   if (e.key === 'Escape') {
     e.preventDefault();
     e.stopPropagation();
     closeOverlay();
   } else if (e.key === 'Enter') {
+    // Don't hijack Enter while editing text.
+    if (e.target && e.target.id === 'lfxpv-editor') return;
     e.preventDefault();
     e.stopPropagation();
     if (selected) window.open(SERVER + '/api/file?path=' + encodeURIComponent(selected.path), '_blank');

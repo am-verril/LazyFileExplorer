@@ -28,7 +28,7 @@ body {
   align-items: center;
 }
 
-.nav-btn, #go-btn {
+.nav-btn, #sort-btn {
   background: #2a2d2e;
   color: #cccccc;
   border: 1px solid #333;
@@ -41,8 +41,8 @@ body {
   flex-shrink: 0;
 }
 .nav-btn { width: 26px; }
-#go-btn { padding: 0 10px; }
-.nav-btn:hover, #go-btn:hover { background: #37373d; }
+#sort-btn { padding: 0 8px; font-size: 11px; width: auto; }
+.nav-btn:hover, #sort-btn:hover { background: #37373d; }
 
 #path-input {
   flex: 1;
@@ -218,3 +218,89 @@ body {
   font-size: 12px;
 }
 #retry:hover { background: #37373d; }
+
+/* ---------- Context menu (Rename / Move to) ---------- */
+
+#ctx-menu {
+  position: fixed;
+  z-index: 30;
+  background: #2d2d30;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+#ctx-menu[hidden] { display: none !important; }
+#ctx-menu button {
+  display: block;
+  width: 140px;
+  background: none;
+  border: none;
+  color: #cccccc;
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+#ctx-menu button:hover { background: #37373d; }
+
+/* ---------- Prompt dialog ---------- */
+
+#lfx-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dialog-box {
+  background: #252526;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 14px;
+  width: 280px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+.dialog-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e8e8e8;
+  margin-bottom: 8px;
+}
+.dialog-label {
+  display: block;
+  font-size: 11px;
+  color: #8a8a8a;
+  margin-bottom: 4px;
+}
+.dialog-input {
+  width: 100%;
+  background: #2a2d2e;
+  color: #cccccc;
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-family: Consolas, monospace;
+  outline: none;
+  box-sizing: border-box;
+}
+.dialog-input:focus { border-color: #1a73e8; }
+.dialog-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.dialog-row button {
+  border-radius: 4px;
+  padding: 5px 14px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.dialog-cancel { background: #2a2d2e; color: #cccccc; border: 1px solid #333; }
+.dialog-ok { background: #1a73e8; color: #fff; border: none; }
+.dialog-row button:hover { filter: brightness(1.2); }

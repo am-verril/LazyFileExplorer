@@ -91,9 +91,95 @@ class Handler(SimpleHTTPRequestHandler):
     def do_OPTIONS(self):
         # Preflight for cross-origin fetches from the content script.
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "*")
         self.end_headers()
+
+    def read_json_body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > 10 * 1024 * 1024:
+            return None
+        try:
+            return json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return None
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        route = parsed.path
+        if route == "/api/move":
+            self.handle_move()
+        else:
+            self.send_error_json("Unknown route: " + route, 404)
+
+    def do_PUT(self):
+        parsed = urlparse(self.path)
+        route = parsed.path
+        if route == "/api/save":
+            self.handle_save()
+        else:
+            self.send_error_json("Unknown route: " + route, 404)
+
+    # Move or rename: {"path": "...", "to": "..."}. The destination is the
+    # new full path (rename) or the target folder path prefixed by "to:".
+    # Refuses to overwrite anything that already exists.
+    def handle_move(self):
+        body = self.read_json_body()
+        if not body or not body.get("path") or not body.get("to"):
+            self.send_error_json("path and to are required", 400)
+            return
+        src = safe_resolve(body["path"])
+        if not src or not os.path.exists(src):
+            self.send_error_json("Path not found: " + str(body.get("path")), 404)
+            return
+        to = body["to"]
+        # "to" is either a full destination path (rename) or a folder.
+        dest_root = safe_resolve(to)
+        if dest_root and os.path.isdir(dest_root) and to.rstrip("/").lower() != src.rstrip("\\/").lower():
+            # Target is a folder: move into it, keeping the same name.
+            dest = os.path.join(dest_root, os.path.basename(src))
+        else:
+            # Target is the new full path (rename or move-with-new-name).
+            dest = dest_root
+        if not dest:
+            self.send_error_json("Invalid destination: " + str(to), 400)
+            return
+        if os.path.exists(dest):
+            self.send_error_json("Destination already exists: " + dest, 409)
+            return
+        try:
+            os.rename(src, dest)
+        except OSError as e:
+            self.send_error_json("Move failed: " + str(e), 500)
+            return
+        self.send_json({"ok": True, "path": dest.replace("\\", "/")})
+
+    # Save text content: {"path": "...", "content": "..."}. Overwrites the
+    # given file — this is the explicit text-edit save endpoint.
+    def handle_save(self):
+        body = self.read_json_body()
+        if not body or not body.get("path") or "content" not in body:
+            self.send_error_json("path and content are required", 400)
+            return
+        local = safe_resolve(body["path"])
+        if not local:
+            self.send_error_json("Invalid path: " + str(body.get("path")), 400)
+            return
+        try:
+            data = (body["content"] or "").encode("utf-8")
+        except UnicodeEncodeError as e:
+            self.send_error_json("Content is not valid UTF-8 text: " + str(e), 400)
+            return
+        try:
+            with open(local, "w", encoding="utf-8", newline="") as f:
+                f.write(body["content"] or "")
+        except PermissionError:
+            self.send_error_json("Permission denied: " + local, 403)
+            return
+        except OSError as e:
+            self.send_error_json("Save failed: " + str(e), 500)
+            return
+        self.send_json({"ok": True})
 
     def do_GET(self):
         parsed = urlparse(self.path)

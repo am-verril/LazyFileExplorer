@@ -197,9 +197,13 @@ function sortEntries(entries) {
 
 let treeSeq = 0;
 
-async function renderTree() {
+async function renderTree({ keepScroll = false } = {}) {
   const seq = ++treeSeq;
   const scrollTop = els.tree.scrollTop;
+  // Remember which row was focused (and its old offset) so a sort re-render
+  // can restore focus without the browser auto-scrolling to it.
+  const focusedPath = document.activeElement && document.activeElement.dataset
+    ? document.activeElement.dataset.path : null;
   els.tree.innerHTML = '';
   let roots;
   try {
@@ -247,12 +251,23 @@ async function renderTree() {
     }
     state.revealTarget = null;
   } else {
+    // Restore scroll AFTER the tree is fully populated. Re-assert it on
+    // the next frame too: rows rendering late (async folder fetches)
+    // would otherwise clamp the position mid-render — the "clicking sort
+    // makes it jump to the top" glitch.
     els.tree.scrollTop = scrollTop;
+    requestAnimationFrame(() => {
+      if (seq === treeSeq) els.tree.scrollTop = scrollTop;
+    });
   }
   if (state.focusFirst) {
     state.focusFirst = false;
     const first = els.tree.querySelector('.item');
     if (first) first.focus({ preventScroll: true });
+  }
+  if (keepScroll && focusedPath) {
+    const r = els.tree.querySelector('.item[data-path="' + CSS.escape(focusedPath) + '"]');
+    if (r) r.focus({ preventScroll: true });
   }
 }
 
@@ -523,6 +538,116 @@ function goTo(path) {
   renderTree();
 }
 
+// ---------- Context menu: Rename / Move to ----------
+
+const ctxMenu = document.getElementById('ctx-menu');
+let ctxTarget = null; // { name, path, kind } of the right-clicked row
+
+// Right-click any tree row (folder or file) opens the context menu.
+els.tree.addEventListener('contextmenu', (e) => {
+  const row = e.target.closest('.item');
+  if (!row || !row.dataset.path) return;
+  e.preventDefault();
+  e.stopPropagation();
+  ctxTarget = { name: row.querySelector('.name').textContent, path: row.dataset.path, kind: row.dataset.kind };
+  ctxMenu.hidden = false;
+  // Position near the cursor, clamped inside the panel.
+  const rect = ctxMenu.getBoundingClientRect();
+  const x = Math.min(e.clientX, document.documentElement.clientWidth - rect.width - 4);
+  const y = Math.min(e.clientY, document.documentElement.clientHeight - rect.height - 4);
+  ctxMenu.style.left = x + 'px';
+  ctxMenu.style.top = y + 'px';
+  row.classList.add('ctx-source');
+});
+
+function hideCtxMenu() {
+  ctxMenu.hidden = true;
+  els.tree.querySelectorAll('.ctx-source').forEach((r) => r.classList.remove('ctx-source'));
+}
+
+document.addEventListener('click', (e) => {
+  if (!ctxMenu.hidden && !ctxMenu.contains(e.target)) hideCtxMenu();
+});
+ctxMenu.addEventListener('click', (e) => {
+  e.stopPropagation();
+});
+
+document.getElementById('ctx-rename').addEventListener('click', () => {
+  hideCtxMenu();
+  if (!ctxTarget) return;
+  const newName = showPrompt('Rename', 'New name:', ctxTarget.name);
+  if (!newName || newName === ctxTarget.name) return;
+  const dir = parentOf(ctxTarget.path) || '';
+  const dest = dir.replace(/\/$/, '') + '/' + newName.trim();
+  moveEntry(ctxTarget.path, dest, ctxTarget.name);
+});
+
+document.getElementById('ctx-move').addEventListener('click', () => {
+  hideCtxMenu();
+  if (!ctxTarget) return;
+  const dest = showPrompt('Move to', 'Destination folder:', '');
+  if (!dest) return;
+  moveEntry(ctxTarget.path, dest.trim(), ctxTarget.name);
+});
+
+async function moveEntry(srcPath, dest, name) {
+  try {
+    const res = await fetch(SERVER + '/api/move', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: srcPath, to: dest }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus(data.error || 'Move failed');
+      return;
+    }
+    setStatus('Moved ' + name);
+    // Refresh the affected folders: old parent and new destination.
+    state.root = null;
+    renderTree({ keepScroll: false });
+  } catch (e) {
+    setStatus('Move failed: ' + e.message);
+  }
+}
+
+// Minimal prompt dialog (extension pages can't use window.prompt).
+function showPrompt(title, label, value) {
+  const overlay = document.createElement('div');
+  overlay.id = 'lfx-dialog';
+  overlay.innerHTML =
+    '<div class="dialog-box">' +
+    '<div class="dialog-title"></div>' +
+    '<label class="dialog-label"></label>' +
+    '<input class="dialog-input" spellcheck="false">' +
+    '<div class="dialog-row">' +
+    '<button class="dialog-cancel">Cancel</button>' +
+    '<button class="dialog-ok">OK</button>' +
+    '</div></div>';
+  overlay.querySelector('.dialog-title').textContent = title;
+  overlay.querySelector('.dialog-label').textContent = label;
+  const input = overlay.querySelector('.dialog-input');
+  input.value = value || '';
+  document.body.appendChild(overlay);
+  input.focus();
+  if (value) input.select();
+  return new Promise((resolve) => {
+    overlay.querySelector('.dialog-cancel').addEventListener('click', () => {
+      overlay.remove(); resolve(null);
+    });
+    overlay.querySelector('.dialog-ok').addEventListener('click', () => {
+      overlay.remove(); resolve(input.value);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { overlay.remove(); resolve(input.value); }
+      if (e.key === 'Escape') { overlay.remove(); resolve(null); }
+    });
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) { overlay.remove(); resolve(null); }
+    });
+  });
+}
+
 // ---------- Wire up ----------
 
 document.getElementById('path-form').addEventListener('submit', (e) => {
@@ -553,36 +678,42 @@ function refreshSortMenu() {
   sortMenu.querySelectorAll('button[data-sort]').forEach((b) => {
     b.classList.toggle('checked', b.dataset.sort === sort.field);
   });
-  // The button's glyphs show the current field order: ▲ ascending, ▼
-  // descending. Clicking the toolbar button itself flips the direction,
-  // like Explorer's column-header click.
-  sortBtn.textContent = sort.asc ? '\u25B2\u25BC' : '\u25BC\u25B2';
-  sortBtn.title = 'Sort: ' + SORTS[sort.field].label + (sort.asc ? ' (ascending)' : ' (descending)') +
-    ' — click to flip order, right-click for options';
+  const ascBtn = sortMenu.querySelector('#sort-dir');
+  const descBtn = sortMenu.querySelector('#sort-dir-desc');
+  if (ascBtn) ascBtn.classList.toggle('checked', sort.asc);
+  if (descBtn) descBtn.classList.toggle('checked', !sort.asc);
+  sortBtn.textContent = 'Sort \u25BE';
+  sortBtn.title = 'Sort: ' + SORTS[sort.field].label +
+    (sort.asc ? ' (ascending)' : ' (descending)') + ' — click for options';
 }
 
-sortBtn.addEventListener('click', () => {
-  // Simple click flips the direction immediately.
-  sort.asc = !sort.asc;
-  saveSortPrefs();
-  refreshSortMenu();
-  renderTree();
-});
-
-sortBtn.addEventListener('contextmenu', (e) => {
-  e.preventDefault();
+// Left-click opens the menu (no more surprise direction flips — the
+// direction is chosen inside the menu, like Explorer's sort menu).
+sortBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
   refreshSortMenu();
   sortMenu.hidden = !sortMenu.hidden;
 });
 
 sortMenu.addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-sort]');
+  const b = e.target.closest('button[data-sort], button[data-dir]');
   if (!b) return;
-  sort.field = b.dataset.sort;
+  if (b.dataset.sort) {
+    if (sort.field === b.dataset.sort) {
+      // Same field picked again: flip the direction.
+      sort.asc = !sort.asc;
+    } else {
+      sort.field = b.dataset.sort;
+    }
+  } else if (b.dataset.dir) {
+    sort.asc = b.dataset.dir === 'asc';
+  }
   saveSortPrefs();
   refreshSortMenu();
   sortMenu.hidden = true;
-  renderTree();
+  // Re-render but keep the scroll position (see renderTree's scrollTop
+  // handling): sorting re-orders rows in place.
+  renderTree({ keepScroll: true });
 });
 
 // Close the sort menu when clicking anywhere else.

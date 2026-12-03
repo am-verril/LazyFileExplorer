@@ -12,8 +12,7 @@
       <button type="button" id="nav-fwd" class="nav-btn" title="Forward to next folder">&#9654;</button>
       <input id="path-input" placeholder="C:/ or / ..." spellcheck="false" autocomplete="off">
       <button type="button" id="reload-btn" class="nav-btn" title="Reload the tree">&#8635;</button>
-      <button type="button" id="sort-btn" class="nav-btn" title="Sort order">&#9650;&#9660;</button>
-      <button type="submit" id="go-btn">Go</button>
+      <button type="button" id="sort-btn" title="Sort order">Sort &#9662;</button>
     </form>
     <!-- Sort options menu -->
     <div id="sort-menu" hidden>
@@ -22,6 +21,14 @@
       <button type="button" data-sort="mtime">Date modified</button>
       <div class="sort-sep"></div>
       <button type="button" data-sort="type">Type</button>
+      <div class="sort-sep"></div>
+      <button type="button" id="sort-dir" data-dir="asc">Ascending</button>
+      <button type="button" id="sort-dir-desc" data-dir="desc">Descending</button>
+    </div>
+    <!-- Right-click context menu (tree rows) -->
+    <div id="ctx-menu" hidden>
+      <button type="button" id="ctx-rename">Rename…</button>
+      <button type="button" id="ctx-move">Move to…</button>
     </div>
     <div id="pin-box"></div>
     <div id="tree"></div>
