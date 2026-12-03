@@ -73,6 +73,45 @@ openPanelOnActionClick();
 chrome.runtime.onInstalled.addListener(openPanelOnActionClick);
 chrome.runtime.onStartup.addListener(openPanelOnActionClick);
 
+// Ctrl+B: toggle the side panel. Chrome 141+ has sidePanel.close(), so the
+// toggle is symmetric: detect an open panel with runtime.getContexts(),
+// close it or open it. Older Chrome falls back to asking the panel to
+// window.close() itself.
+async function togglePanel() {
+  const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const windowId = tabs && tabs[0] && tabs[0].windowId;
+
+  let open = false;
+  try {
+    const ctx = await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] });
+    open = !!(ctx && ctx.length);
+  } catch (e) { /* older Chrome: fall through to the message probe */ }
+
+  if (open) {
+    try {
+      await chrome.sidePanel.close({ windowId });
+      return;
+    } catch (e) {
+      // close() unavailable: ask the panel page to close itself.
+      chrome.runtime.sendMessage({ type: 'lfx-close-panel' }, () => {
+        void chrome.runtime.lastError;
+      });
+      return;
+    }
+  }
+
+  // Keyboard commands count as user gestures, so open() is allowed here.
+  try {
+    await chrome.sidePanel.open({ windowId });
+  } catch (e) {
+    try { await chrome.sidePanel.open({}); } catch (e2) { /* ignore */ }
+  }
+}
+
+chrome.commands.onCommand.addListener((command) => {
+  if (command === 'toggle-panel') togglePanel();
+});
+
 // Fallback for Chrome versions without setPanelBehavior: open directly on
 // click, synchronously, with no awaits in between.
 chrome.action.onClicked.addListener((tab) => {
@@ -85,36 +124,19 @@ chrome.action.onClicked.addListener((tab) => {
   }
 });
 
-// Ctrl+B: toggle the side panel on the active tab. Chrome has no API to
-// close a side panel from outside, so when the panel is already open the
-// command is forwarded to it and the panel closes itself (window.close()).
-chrome.commands.onCommand.addListener((command) => {
-  if (command !== 'toggle-panel') return;
-  chrome.tabs.query({ active: true, lastFocusedWindow: true }, (tabs) => {
-    const tabId = tabs && tabs[0] && tabs[0].id;
-    const open = () => {
-      try {
-        chrome.sidePanel.open({ tabId }).catch(() => {
-          chrome.sidePanel.open({}).catch(() => {});
-        });
-      } catch (e) {
-        chrome.sidePanel.open({}).catch(() => {});
-      }
-    };
-    // Ask the already-open panel (if any) to close; if none answers, open.
-    chrome.runtime.sendMessage({ type: 'lfx-close-panel' }, (resp) => {
-      if (chrome.runtime.lastError || !resp || !resp.closed) {
-        open();
-      }
-    });
-  });
-});
-
 // Messages from the panel.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'lfx-ensure-server') {
     ensureServer().then((up) => sendResponse({ up }));
     return true; // async response
+  }
+  if (msg && msg.type === 'lfx-toggle-panel') {
+    // Ctrl+B pressed inside the panel: extension commands don't fire when
+    // an extension page has focus, so the panel forwards the key here and
+    // the same toggle logic runs.
+    togglePanel();
+    sendResponse({ ok: true });
+    return false;
   }
   if (msg && msg.type === 'lfx-file') {
     proxyFile(msg.path).then(sendResponse);

@@ -521,21 +521,20 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// Ctrl+B inside the panel closes it (the background command opens it).
-// Chrome has no API to close a side panel from outside; window.close() on
-// the focused panel page is the best available mechanism.
+// Ctrl+B inside the panel: extension commands don't fire when an
+// extension page has focus, so forward the key to the background, whose
+// toggle logic closes the panel (sidePanel.close, Chrome 141+).
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
     e.preventDefault();
-    window.close();
+    e.stopPropagation();
+    chrome.runtime.sendMessage({ type: 'lfx-toggle-panel' }, () => {
+      void chrome.runtime.lastError;
+    });
   }
 }, true);
 
-// The background's Ctrl+B toggle asks an open panel to close itself. If
-// this listener answers, the panel is open: close it and confirm. If no
-// panel is open, sendMessage errors in the background and it opens one.
-// Also: the page overlay's ←/→ buttons arrive here via the background
-// ('lfx-step'); answer with the next file, shown by 'lfx-preview'.
+// Legacy close request (old background versions): best-effort self-close.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'lfx-close-panel') {
     window.close();
