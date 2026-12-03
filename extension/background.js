@@ -74,39 +74,71 @@ chrome.runtime.onInstalled.addListener(openPanelOnActionClick);
 chrome.runtime.onStartup.addListener(openPanelOnActionClick);
 
 // Ctrl+B: toggle the side panel. Chrome 141+ has sidePanel.close(), so the
-// toggle is symmetric: detect an open panel with runtime.getContexts(),
-// close it or open it. Older Chrome falls back to asking the panel to
-// window.close() itself.
-async function togglePanel() {
-  const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  const windowId = tabs && tabs[0] && tabs[0].windowId;
+// toggle is symmetric. The critical ordering rule: chrome.sidePanel.open()
+// only works while the keypress's user gesture is still alive, so the
+// command handler calls open() synchronously — never after an await. Panel
+// state is therefore tracked synchronously (the panel announces itself on
+// load; the background clears the state after a successful close) instead
+// of queried asynchronously.
+const panelState = {
+  openWindowIds: new Set(),   // windows whose side panel is showing
+  focusedWindowId: null,      // cached from window focus events
+};
 
-  let open = false;
-  try {
-    const ctx = await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] });
-    open = !!(ctx && ctx.length);
-  } catch (e) { /* older Chrome: fall through to the message probe */ }
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId !== chrome.windows.WINDOW_ID_NONE) {
+    panelState.focusedWindowId = windowId;
+  }
+});
 
-  if (open) {
-    try {
-      await chrome.sidePanel.close({ windowId });
-      return;
-    } catch (e) {
-      // close() unavailable: ask the panel page to close itself.
+// Synchronous toggle, called directly from the command listener while the
+// user gesture is alive.
+function togglePanel() {
+  const windowId = panelState.focusedWindowId;
+  const isOpen = windowId != null && panelState.openWindowIds.has(windowId);
+
+  if (isOpen) {
+    chrome.sidePanel.close({ windowId }).then(() => {
+      panelState.openWindowIds.delete(windowId);
+    }).catch(() => {
+      // Older Chrome without close(): ask the panel to self-close.
       chrome.runtime.sendMessage({ type: 'lfx-close-panel' }, () => {
         void chrome.runtime.lastError;
       });
-      return;
-    }
+    });
+    return;
   }
-
-  // Keyboard commands count as user gestures, so open() is allowed here.
-  try {
-    await chrome.sidePanel.open({ windowId });
-  } catch (e) {
-    try { await chrome.sidePanel.open({}); } catch (e2) { /* ignore */ }
-  }
+  // Must not await anything before open(): the gesture expires.
+  const target = windowId != null ? windowId : undefined;
+  chrome.sidePanel.open(target != null ? { windowId: target } : {})
+    .then(() => {
+      if (target != null) panelState.openWindowIds.add(target);
+    })
+    .catch(() => {
+      chrome.sidePanel.open({}).catch(() => {});
+    });
 }
+
+// Re-sync panel state from Chrome's ground truth: the panel may have been
+// closed with Chrome's own close button, which our toggle never sees.
+// Also seeds the focused window id. Safe to await everything here — this
+// runs at worker startup, not inside a gesture.
+async function resyncPanelState() {
+  if (panelState.focusedWindowId == null) {
+    try {
+      const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (tabs && tabs[0]) panelState.focusedWindowId = tabs[0].windowId;
+    } catch (e) { /* keep null; open({}) still works */ }
+  }
+  try {
+    const ctx = await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] });
+    const live = new Set((ctx || []).map((c) => c.windowId));
+    panelState.openWindowIds = live;
+  } catch (e) { /* older Chrome: keep tracked state */ }
+}
+chrome.runtime.onStartup.addListener(resyncPanelState);
+chrome.runtime.onInstalled.addListener(resyncPanelState);
+resyncPanelState();
 
 chrome.commands.onCommand.addListener((command) => {
   if (command === 'toggle-panel') togglePanel();
@@ -126,6 +158,14 @@ chrome.action.onClicked.addListener((tab) => {
 
 // Messages from the panel.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'lfx-panel-open') {
+    // The panel page announces itself on load: its window's side panel is
+    // now showing.
+    const wid = panelState.focusedWindowId;
+    if (wid != null) panelState.openWindowIds.add(wid);
+    sendResponse({ ok: true });
+    return false;
+  }
   if (msg && msg.type === 'lfx-ensure-server') {
     ensureServer().then((up) => sendResponse({ up }));
     return true; // async response

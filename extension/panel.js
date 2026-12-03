@@ -534,6 +534,13 @@ window.addEventListener('keydown', (e) => {
   }
 }, true);
 
+// Tell the background this panel is open, so its Ctrl+B toggle knows the
+// current state without an async query (which would expire the gesture
+// before open() could run).
+chrome.runtime.sendMessage({ type: 'lfx-panel-open' }, () => {
+  void chrome.runtime.lastError;
+});
+
 // Legacy close request (old background versions): best-effort self-close.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'lfx-close-panel') {
