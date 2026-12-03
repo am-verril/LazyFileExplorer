@@ -105,25 +105,34 @@ async function showFile(item) {
 
   const ext = extOf(item.name);
   try {
-    if (ext === 'docx' || ext === 'pptx') {
-      // Word/PowerPoint (modern XML formats): read-only text preview —
-      // the server extracts the text from the document's XML. "Open in a
-      // new tab" launches the real application (Word/PowerPoint) via
-      // the server's /api/open.
-      const text = await fetchOfficeText(item.path);
-      p.content.className = 'doc';
-      const pre = document.createElement('pre');
-      pre.textContent = text;
-      p.content.appendChild(pre);
-      const note = document.createElement('div');
-      note.className = 'lfxpv-note';
-      note.textContent = 'Text extracted from ' + item.name + ' — "Open in a new tab" launches the full application.';
-      note.style.position = 'absolute';
-      note.style.bottom = '8px';
-      note.style.left = '0';
-      note.style.right = '0';
-      note.style.padding = '8px';
-      p.overlay.appendChild(note);
+    if (OFFICE_RENDER_EXT.has(ext)) {
+      // Word/PowerPoint/Excel: render as PDF (via Office COM on the
+      // server) so the preview shows the real document — layout, images,
+      // everything. Falls back to text extraction when rendering isn't
+      // possible (Office missing, file locked, conversion failed).
+      // "Open in a new tab" launches the real application via /api/open.
+      const pdf = await apiFile(item.path, '/api/pdf').catch(() => null);
+      if (pdf && pdf.ok) {
+        p.content.className = 'doc';
+        const frame = document.createElement('iframe');
+        frame.src = 'data:application/pdf;base64,' + pdf.b64;
+        p.content.appendChild(frame);
+      } else {
+        const text = await fetchOfficeText(item.path);
+        p.content.className = 'doc';
+        const pre = document.createElement('pre');
+        pre.textContent = text;
+        p.content.appendChild(pre);
+        const note = document.createElement('div');
+        note.className = 'lfxpv-note';
+        note.textContent = 'Text extracted from ' + item.name + ' — "Open in a new tab" launches the full application.';
+        note.style.position = 'absolute';
+        note.style.bottom = '8px';
+        note.style.left = '0';
+        note.style.right = '0';
+        note.style.padding = '8px';
+        p.overlay.appendChild(note);
+      }
     } else if (IMAGE_EXT.has(ext)) {
       const resp = await apiFile(item.path);
       const img = document.createElement('img');
@@ -264,10 +273,14 @@ function closeOverlay() {
   }
 }
 
-function apiFile(path) {
+// Office extensions that get the full PDF render treatment; the rest of
+// OFFICE_EXT still opens in its native app but has no PDF conversion.
+const OFFICE_RENDER_EXT = new Set(['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'rtf']);
+
+function apiFile(path, route) {
   return new Promise((resolve, reject) => {
     try {
-      chrome.runtime.sendMessage({ type: 'lfx-file', path }, (resp) => {
+      chrome.runtime.sendMessage({ type: 'lfx-file', path, route }, (resp) => {
         if (chrome.runtime.lastError) {
           reject(new Error(chrome.runtime.lastError.message));
           return;

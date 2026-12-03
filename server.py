@@ -301,6 +301,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.handle_file()
         elif route == "/api/text":
             self.handle_text()
+        elif route == "/api/pdf":
+            self.handle_pdf()
         else:
             # Everything else: static files from web/.
             super().do_GET()
@@ -388,6 +390,32 @@ class Handler(SimpleHTTPRequestHandler):
             except (ConnectionAbortedError, BrokenPipeError):
                 pass  # client navigated away mid-stream
 
+    def handle_pdf(self):
+        # Render an Office document to PDF (via Office COM) and stream it.
+        # 404 with a JSON flag when rendering isn't possible so the client
+        # falls back to text extraction.
+        local = safe_resolve(self.query_path())
+        if not local or not os.path.isfile(local):
+            self.send_error_json("File not found: " + str(self.query_path()), 404)
+            return
+        pdf = office_to_pdf(local)
+        if not pdf:
+            self.send_error_json("no-render", 406)
+            return
+        try:
+            with open(pdf, "rb") as f:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+                self.end_headers()
+                while True:
+                    chunk = f.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except (ConnectionAbortedError, BrokenPipeError):
+            pass  # client navigated away mid-stream
+
     def handle_text(self):
         # Like /api/file but capped and always text/plain; used for previewing
         # unknown-but-possibly-text files the client doesn't want to iframe.
@@ -426,6 +454,89 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(data)
         except (ConnectionAbortedError, BrokenPipeError):
             pass
+
+
+# ---------- Office render-to-PDF (Windows + Office via COM) ----------
+# Word/PowerPoint/Excel convert the document to PDF through COM
+# automation; Chrome's PDF viewer then renders it exactly like the real
+# application. Results are cached on disk keyed by file mtime+size.
+
+import tempfile
+
+PDF_CACHE_DIR = os.path.join(tempfile.gettempdir(), "lazyfileexplorer_pdf")
+OFFICE_COM_APPS = {
+    ".doc": "Word", ".docx": "Word", ".rtf": "Word",
+    ".ppt": "PowerPoint", ".pptx": "PowerPoint",
+    ".xls": "Excel", ".xlsx": "Excel",
+}
+
+COM_PDF_FORMATS = {
+    "Word": 17,       # wdFormatPDF (PDFMember?) -> 17 = PDF
+    "PowerPoint": 32, # ppSaveAsPDF
+    "Excel": 0,       # xlTypePDF (XlFixedFormatType.xlTypePDF = 0)
+}
+
+
+def office_to_pdf(local_path):
+    """Convert an Office document to PDF via COM. Returns the cached PDF
+    path, or None when Office isn't available / conversion failed."""
+    ext = os.path.splitext(local_path)[1].lower()
+    app_name = OFFICE_COM_APPS.get(ext)
+    if not app_name or os.name != "nt":
+        return None
+    try:
+        stat = os.stat(local_path)
+        key = "%s-%d-%d" % (os.path.basename(local_path).replace(" ", "_"),
+                            int(stat.st_mtime), stat.st_size)
+    except OSError:
+        return None
+    os.makedirs(PDF_CACHE_DIR, exist_ok=True)
+    out = os.path.join(PDF_CACHE_DIR, key + ".pdf")
+    if os.path.exists(out) and os.path.getsize(out) > 0:
+        return out  # cached
+
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    app = None
+    try:
+        app = win32com.client.Dispatch(app_name + ".Application")
+        abs_path = os.path.abspath(local_path)
+        if app_name == "Word":
+            app.Visible = False
+            doc = app.Documents.Open(abs_path, ReadOnly=True)
+            try:
+                doc.SaveAs2(out, FileFormat=COM_PDF_FORMATS["Word"])
+            finally:
+                doc.Close(False)
+        elif app_name == "PowerPoint":
+            # PowerPoint needs a window handle; hidden still works.
+            pres = app.Presentations.Open(abs_path, ReadOnly=True,
+                                          WithWindow=False)
+            try:
+                pres.SaveAs(out, COM_PDF_FORMATS["PowerPoint"])
+            finally:
+                pres.Close()
+        elif app_name == "Excel":
+            app.Visible = False
+            app.DisplayAlerts = False
+            book = app.Workbooks.Open(abs_path, ReadOnly=True)
+            try:
+                book.ExportAsFixedFormat(COM_PDF_FORMATS["Excel"], out)
+            finally:
+                book.Close(False)
+        if os.path.exists(out) and os.path.getsize(out) > 0:
+            return out
+        return None
+    except Exception:
+        return None
+    finally:
+        if app is not None:
+            try:
+                app.Quit()
+            except Exception:
+                pass
+        pythoncom.CoUninitialize()
 
 
 def send2trash(path):

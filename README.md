@@ -9,7 +9,10 @@ side of your Chrome Window.
 - Save a few clicks (by not having to open your File Explorer)
 - Preview images, PDFs, and text files on a Chrome tab.
 - Edit text files right in the preview (word wrap, Ctrl+S to save).
-- Read Word (.docx) and PowerPoint (.pptx) documents as extracted text.
+- Read Word, PowerPoint, and Excel documents as real rendered pages
+  (converted to PDF via the installed Office app) with an extracted-text
+  fallback. "Open in a new tab" launches Word/PowerPoint/Excel itself.
+  Rendering needs Windows + Office + `pip install pywin32 Send2Trash`.
 - Pin your favorite folders.
 - Organize files: drag rows onto folders to move them, right-click for
   Rename / Move to / Delete, and create New Folders and Text Documents.

@@ -179,7 +179,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
   if (msg && msg.type === 'lfx-file') {
-    proxyFile(msg.path).then(sendResponse);
+    proxyFile(msg.path, msg.route).then(sendResponse);
     return true; // async response
   }
   if (msg && msg.type === 'lfx-office-text') {
@@ -280,9 +280,10 @@ async function proxyMove(path, to) {
   }
 }
 
-async function proxyFile(path) {
+async function proxyFile(path, route) {
   if (!path) return { ok: false, error: 'no path' };
-  const url = SERVER + '/api/file?path=' + encodeURIComponent(path);
+  const r = route || '/api/file';
+  const url = SERVER + r + '?path=' + encodeURIComponent(path);
   try {
     const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) {
@@ -311,14 +312,25 @@ async function proxyFile(path) {
 
 const PREVIEW_FILES = [ 'preview.js', 'preview.css' ];
 
+// Injection can fail transiently (page still committing, frame not ready)
+// as well as permanently (chrome:// pages, Web Store). Distinguish: retry
+// briefly on transient errors before giving up and opening a real tab.
+const NOT_INJECTABLE = /cannot access|permission|chrome:\/\/|chrome-extension|web store|gallery|protected/i;
+
 async function injectPreviewScripts(tabId) {
-  try {
-    await chrome.scripting.insertCSS({ target: { tabId }, files: ['preview.css'] });
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['preview.js'] });
-    return true;
-  } catch (e) {
-    return false; // not an injectable page (chrome://, web store, ...)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await chrome.scripting.insertCSS({ target: { tabId }, files: ['preview.css'] });
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['preview.js'] });
+      return true;
+    } catch (e) {
+      const msg = String(e && e.message || e);
+      if (NOT_INJECTABLE.test(msg)) return false; // permanent: no retry
+      // Transient: wait a beat and retry.
+      await new Promise((r) => setTimeout(r, 200 + attempt * 300));
+    }
   }
+  return false;
 }
 
 // Show the preview overlay for a file in the given (or active) tab. Falls
@@ -333,7 +345,18 @@ async function showPreviewInTab({ path, name, step, tabId }) {
 
   const injected = await injectPreviewScripts(targetId);
   if (!injected) {
-    chrome.tabs.create({ url: SERVER + '/api/file?path=' + encodeURIComponent(path) });
+    // Not injectable (chrome:// page, Web Store, ...): Office files launch
+    // their real application; everything else opens a plain browser tab.
+    const OFFICE = /\.(docx?|xlsx?|pptx?|rtf|odt|ods)(\?|$)/i;
+    if (OFFICE.test(path)) {
+      fetch(SERVER + '/api/open', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path }),
+      }).catch(() => {});
+    } else {
+      chrome.tabs.create({ url: SERVER + '/api/file?path=' + encodeURIComponent(path) });
+    }
     return { ok: true, opened: 'tab' };
   }
   deliverPreview(targetId, { path, name });
