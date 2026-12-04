@@ -920,7 +920,7 @@ function showPrompt(title, label, value) {
 let searchSeq = 0;
 let searching = false;
 
-const PATH_LIKE = /^[A-Za-z]:[\\/]|^\\\\|^\/;
+const PATH_LIKE = /^[A-Za-z]:[\\/]|^\\\\|^\//;
 
 els.pathInput.addEventListener('input', () => {
   const q = els.pathInput.value.trim();
