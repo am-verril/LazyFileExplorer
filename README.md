@@ -4,6 +4,8 @@ A file explorer that lives inside Chrome. Press Ctrl+B or click the
 extension button and a panel will appear on the right
 side of your Chrome Window. 
 
+<img width="2553" height="1344" alt="Screenshot 2026-12-04 100023" src="https://github.com/user-attachments/assets/b129eb99-6a2c-47d4-9cce-b37aa9c6a156" />
+
 ## Features
 
 - Save a few clicks (by not having to open your File Explorer)
