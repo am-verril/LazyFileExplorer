@@ -8,3 +8,7 @@ __pycache__/
 # OS
 Thumbs.db
 .DS_Store
+
+# Screenshot tooling (repo root copies; web/_shot is the served version)
+shot_panel.html
+shot_harness.js
