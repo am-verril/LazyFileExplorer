@@ -12,7 +12,10 @@ side of your Chrome Window.
 - Preview images, PDFs, and text files on Chrome
 - Edit text files right from Chrome
 - Pin your favorite folders.
-- Organize files, rename, delete.
+- Organize files, rename, delete. Drag rows onto folders to move them.
+- Drag a file out of the panel into any web page (upload inputs, email
+  attachments) — it arrives as a real file. Drag it out of Chrome to the
+  desktop or Explorer and it downloads there.
 
 ## Prerequisites
 
