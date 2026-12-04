@@ -24,7 +24,12 @@ REPO = os.path.dirname(os.path.abspath(__file__))
 HOST_NAME = "com.lazyfileexplorer.host"
 HOST_JSON = os.path.join(REPO, "native", HOST_NAME + ".json")
 # Pinned by the manifest's public key: every install gets this extension ID.
-EXTENSION_ID = "ngpjdlfhjfoekaegncdkpincaakaiibh"
+# The manifest key pins this ID... but an unpacked install may end up under
+# a different ID if the folder was re-keyed; both are whitelisted.
+EXTENSION_IDS = [
+    "ngpjdlfhjfoekaegncdkpincaakaiibh",
+    "ibajfjmpabeeaijaobofhifeghjocnac",
+]
 
 REG_PATH = "Software\\Google\\Chrome\\NativeMessagingHosts\\" + HOST_NAME
 
@@ -45,7 +50,7 @@ def main():
         "description": "LazyFileExplorer local server launcher",
         "path": host_bat,
         "type": "stdio",
-        "allowed_origins": ["chrome-extension://" + EXTENSION_ID + "/"],
+        "allowed_origins": ["chrome-extension://" + eid + "/" for eid in EXTENSION_IDS],
     }
     with open(HOST_JSON, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)

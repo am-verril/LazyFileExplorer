@@ -4,6 +4,7 @@
   "path": "C:\\Users\\Lenovo\\Documents\\Coding Projects\\LazyFileExplorer\\native\\host.bat",
   "type": "stdio",
   "allowed_origins": [
-    "chrome-extension://ngpjdlfhjfoekaegncdkpincaakaiibh/"
+    "chrome-extension://ngpjdlfhjfoekaegncdkpincaakaiibh/",
+    "chrome-extension://ibajfjmpabeeaijaobofhifeghjocnac/"
   ]
 }
