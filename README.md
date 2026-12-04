@@ -1,20 +1,16 @@
 # LazyFileExplorer
 
-A file explorer that lives inside Chrome. Press **Ctrl+B** (or click the
-extension's toolbar button) and a panel will appear on the right
+A file explorer that lives inside Chrome. Press Ctrl+B or click the
+extension button and a panel will appear on the right
 side of your Chrome Window. 
 
 ## Features
 
 - Save a few clicks (by not having to open your File Explorer)
-- Preview images, PDFs, and text files on a Chrome tab.
-- Edit text files right in the preview (word wrap, Ctrl+S to save).
-- Read Word (.docx) and PowerPoint (.pptx) documents as extracted text.
+- Preview images, PDFs, and text files on Chrome
+- Edit text files right from Chrome
 - Pin your favorite folders.
-- Organize files: drag rows onto folders to move them, right-click for
-  Rename / Move to / Delete, and create New Folders and Text Documents.
-  Deletes go to the Recycle Bin when the optional `pip install Send2Trash`
-  package is present (otherwise permanent, after a confirm dialog).
+- Organize files, rename, delete.
 
 ## Prerequisites
 
@@ -38,10 +34,9 @@ git clone https://github.com/am-verril/LazyFileExplorer.git
 ```
 
 Or download the repository as a ZIP:
-open <https://github.com/am-verril/LazyFileExplorer>, click the green **Code**
-button, **Download ZIP**, then right-click the ZIP → *Extract all…*.
-Everything below works the same — just skip the `cd` into a folder you
-didn't clone.
+- click the green **Code** button in the repository
+- **Download ZIP**
+- Right-click the ZIP → *Extract all…*.
 
 **Step 2 — go into the folder:**
 
@@ -65,8 +60,10 @@ python install.py
 4. Select the `extension` folder *inside* the repository
    (e.g. `C:\Users\<you>\LazyFileExplorer\extension`).
 
-> **Updating:** `git pull`, run `python install.py` again, then click the
-> ↻ reload button on the LazyFileExplorer card in `chrome://extensions`.
+## Updates
+
+On the folder, run `git pull`, then run `python install.py` again, then click the
+↻ reload button on the LazyFileExplorer card in `chrome://extensions`.
 
 ## Architecture
 
