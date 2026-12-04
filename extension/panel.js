@@ -734,16 +734,53 @@ async function createEntry(parent, name, kind) {
 // drop), so the dragged path is tracked in a variable instead.
 let draggingPath = null;
 
+// Max bytes embedded in a drag (keeps dragstart instant); larger files
+// still carry DownloadURL for OS drag-out and the path for internal moves.
+const DRAG_FILE_MAX = 30 * 1024 * 1024;
+
 els.tree.addEventListener('dragstart', (e) => {
   const row = e.target.closest('.item');
   if (!row || !row.dataset.path) return;
   const kind = row.dataset.kind;
   if (kind !== 'file' && kind !== 'directory') return; // pins don't drag
-  draggingPath = row.dataset.path;
-  // text/plain lets OS drags work too; the custom type marks ours.
-  e.dataTransfer.setData('application/x-lfx-path', row.dataset.path);
-  e.dataTransfer.setData('text/plain', row.dataset.path);
-  e.dataTransfer.effectAllowed = 'move';
+  const path = row.dataset.path;
+  const name = path.split('/').filter(Boolean).pop();
+  draggingPath = path;
+  e.dataTransfer.setData('application/x-lfx-path', path);
+  e.dataTransfer.setData('text/plain', path);
+
+  if (kind === 'file') {
+    // Real File payload so web pages accept the drop on upload inputs,
+    // attach dialogs, etc. Sync XHR (data must be set before dragstart
+    // returns) can't use responseType, so bytes arrive via x-user-defined
+    // responseText and are re-packed into a byte string.
+    try {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', SERVER + '/api/file?path=' + encodeURIComponent(path), false);
+      xhr.overrideMimeType('text/plain; charset=x-user-defined');
+      xhr.send(null);
+      if (xhr.status === 200 && xhr.responseText.length <= DRAG_FILE_MAX) {
+        // Each char's low byte is the original byte value.
+        const bytes = new Uint8Array(xhr.responseText.length);
+        for (let i = 0; i < bytes.length; i++) {
+          bytes[i] = xhr.responseText.charCodeAt(i) & 0xff;
+        }
+        const blob = new Blob([bytes], { type: 'application/octet-stream' });
+        e.dataTransfer.items.add(new File([blob], name));
+      }
+    } catch (err) { /* too large or offline: path drag still works */ }
+    // DownloadURL lets the file be dropped out of Chrome (desktop,
+    // Explorer, other apps): the browser downloads it at the drop target.
+    try {
+      e.dataTransfer.setData(
+        'DownloadURL',
+        'application/octet-stream:' + encodeURIComponent(name) + ':' +
+        SERVER + '/api/file?path=' + encodeURIComponent(path));
+    } catch (err) { /* ignore */ }
+  }
+
+  // copy+move: external targets copy the bytes, internal folder rows move.
+  e.dataTransfer.effectAllowed = 'copyMove';
   row.classList.add('dragging');
 });
 
