@@ -912,12 +912,129 @@ function showPrompt(title, label, value) {
   });
 }
 
+// ---------- Live file search ----------
+
+// Typing in the box searches filenames under the active folder (the
+// server walks subfolders breadth-first, capped). The tree is swapped
+// for a flat results list until the box is cleared (or Esc).
+let searchSeq = 0;
+let searching = false;
+
+const PATH_LIKE = /^[A-Za-z]:[\\/]|^\\\\|^\/;
+
+els.pathInput.addEventListener('input', () => {
+  const q = els.pathInput.value.trim();
+  if (!q || PATH_LIKE.test(q) || q.length < 2) { clearSearch(); return; }
+  runSearch(q);
+});
+
+els.pathInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    clearSearch();
+    els.pathInput.value = '';
+    els.pathInput.blur();
+  }
+  e.stopPropagation();
+});
+
+async function runSearch(query) {
+  const seq = ++searchSeq;
+  searching = true;
+  const root = state.activePath || DEFAULT_PIN;
+  setStatus('Searching for "' + query + '"...');
+  let data;
+  try {
+    const url = SERVER + '/api/search?root=' + encodeURIComponent(root) +
+      '&q=' + encodeURIComponent(query) + '&limit=50';
+    const res = await fetch(url, { cache: 'no-store' });
+    data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+  } catch (err) {
+    if (seq === searchSeq) setStatus('Search failed: ' + err.message);
+    searching = false;
+    return;
+  }
+  if (seq !== searchSeq) return; // a newer query superseded this one
+  searching = false;
+  renderSearchResults(data.results || [], query, root);
+}
+
+function renderSearchResults(results, query, root) {
+  // Replace the tree with a flat result list. Rows reuse .item styling;
+  // clicking a folder jumps to it in the tree, clicking a file previews.
+  els.tree.innerHTML = '';
+  els.tree.scrollTop = 0;
+  state.root = null; // force full tree rebuild when search clears
+
+  const header = document.createElement('div');
+  header.className = 'search-header';
+  header.textContent = results.length + ' result' + (results.length === 1 ? '' : 's') +
+    ' for "' + query + '" under ' + root;
+  els.tree.appendChild(header);
+
+  for (const hit of results) {
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.tabIndex = -1;
+    row.dataset.path = hit.path;
+    row.dataset.kind = hit.kind;
+    row.dataset.size = hit.size || 0;
+    row.dataset.mtime = hit.mtime || 0;
+    row.title = hit.path;
+    row.innerHTML =
+      '<span class="toggle"></span>' +
+      '<span class="icon">' + (hit.kind === 'directory' ? '\u{1F5C0}' : '\u{1F4C4}') + '</span>' +
+      '<span class="name">' + escapeHtml(hit.name) + '</span>';
+    // Dim the parent folder inline after the name.
+    const loc = document.createElement('span');
+    loc.className = 'search-loc';
+    loc.textContent = parentOf(hit.path) || '';
+    row.appendChild(loc);
+    row.addEventListener('click', () => {
+      if (hit.kind === 'directory') {
+        clearSearch();
+        els.pathInput.value = '';
+        jumpTo(hit.path);
+      } else {
+        previewInPage(hit);
+        row.focus();
+      }
+    });
+    els.tree.appendChild(row);
+  }
+  if (results.length === 0) {
+    const none = document.createElement('div');
+    none.className = 'search-header';
+    none.textContent = 'No results for "' + query + '" under ' + root;
+    els.tree.appendChild(none);
+  }
+  els.status.hidden = true;
+}
+
+// Back to the tree: re-render from cache/network and restore the view.
+function clearSearch() {
+  if (searching) { searchSeq++; searching = false; }
+  if (!els.pathInput.value && state.root === null) {
+    renderTree();
+  }
+}
+
 // ---------- Wire up ----------
 
 document.getElementById('path-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const p = els.pathInput.value.trim();
-  if (p) navigate({ name: p, path: p, kind: 'directory' });
+  if (!p) return;
+  // Path-like input (C:/..., network, /home) navigates; free text was
+  // already searched live — Enter jumps to the top result.
+  if (/^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\') || p.startsWith('/')) {
+    navigate({ name: p, path: p, kind: 'directory' });
+    clearSearch();
+    els.pathInput.value = '';
+  } else {
+    const first = els.tree.querySelector('.item[data-kind]');
+    if (first) first.click();
+  }
 });
 els.backBtn.addEventListener('click', goBack);
 els.fwdBtn.addEventListener('click', goForward);
@@ -1004,24 +1121,68 @@ function onDrop(e) {
   e.preventDefault();
   dropHint.hidden = true;
   const files = Array.from(e.dataTransfer.files || []);
-  const first = files[0];
-  if (!first) return;
+  if (files.length === 0) {
+    // A drop with no files: could be an internal drag that slipped
+    // through, or a browser-internal drag (tab URL, text selection).
+    return;
+  }
 
-  // Chromium extension pages expose the full path of dropped files.
-  const absPath = first.path || (first.webkitRelativePath || '');
+  // Extension pages still receive the absolute path of OS-dropped files
+  // (Chromium removed it for regular pages but kept it for extensions).
+  // Try several channels, plus the item entry API.
+  const first = files[0];
+  let absPath = '';
+  if (typeof first.path === 'string' && first.path) {
+    absPath = first.path;
+  } else {
+    const item = e.dataTransfer.items && e.dataTransfer.items[0];
+    if (item && typeof item.getAsFile === 'function') {
+      const f = item.getAsFile();
+      if (f && typeof f.path === 'string' && f.path) absPath = f.path;
+    }
+  }
+
   if (absPath && /^[A-Za-z]:[\\/]/.test(absPath)) {
     const norm = normalizePin(absPath) || absPath;
-    // Dropped a folder? Navigate into it. Dropped a file? Open its folder
-    // with the file highlighted (via preview).
-    const isDir = first.isDirectory !== undefined ? first.isDirectory : !/\\[^\\]+\.[^.]+$/.test(norm);
-    // File objects can't tell us directory-ness; try navigating to it,
-    // and fall back to its parent + preview if that fails.
     navigateToDropped(norm);
     return;
   }
-  dropHintText.textContent = 'Drag a file or folder here from Windows Explorer.';
+
+  // No absolute path available (path property stripped): fall back to
+  // matching the dropped file by name inside the currently browsed
+  // folder — right most of the time, since users usually drag from the
+  // folder they're looking at.
+  const name = first.name;
+  if (name && state.activePath) {
+    lookupByName(name, state.activePath);
+    return;
+  }
+  dropHintText.textContent = 'Could not read the dropped file’s location. Open its folder in the tree first, then drop again.';
   dropHint.hidden = false;
-  setTimeout(() => { dropHint.hidden = true; }, 3000);
+  setTimeout(() => { dropHint.hidden = true; }, 5000);
+}
+
+// Fallback: find a file with this name in the given folder via the
+// server, then navigate/preview it. Handles both files and subfolders.
+async function lookupByName(name, folder) {
+  try {
+    const data = await apiList(folder);
+    const hit = data.entries.find((en) => en.name === name);
+    if (hit) {
+      if (hit.kind === 'directory') jumpTo(hit.path);
+      else {
+        state.expanded.add(folder);
+        state.activePath = hit.path;
+        state.revealTarget = hit.path;
+        renderTree();
+        previewInPage(hit);
+      }
+      return;
+    }
+  } catch (err) { /* folder unreadable */ }
+  dropHintText.textContent = '"' + name + '" was not found in ' + folder;
+  dropHint.hidden = false;
+  setTimeout(() => { dropHint.hidden = true; }, 5000);
 }
 
 async function navigateToDropped(norm) {

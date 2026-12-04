@@ -301,9 +301,67 @@ class Handler(SimpleHTTPRequestHandler):
             self.handle_file()
         elif route == "/api/text":
             self.handle_text()
+        elif route == "/api/search":
+            self.handle_search()
         else:
             # Everything else: static files from web/.
             super().do_GET()
+
+    # Search: ?root=C:/Users&q=term&limit=50. Breadth-first so nearby
+    # matches come first; capped by both result count and elapsed time so
+    # a huge tree can't hang the request. Skips heavy directories
+    # (node_modules, .git, Windows) unless the query itself matches them.
+    SKIP_DIRS = {"node_modules", ".git", "$recycle.bin", "windows",
+                 "program files", "program files (x86)", "appdata",
+                 "programdata", "__pycache__", ".cache", "dist", "build"}
+
+    def handle_search(self):
+        qs = parse_qs(urlparse(self.path).query)
+        root = (qs.get("root", [None])[0] or qs.get("path", [None])[0])
+        query = (qs.get("q", [""])[0] or "").strip().lower()
+        limit = min(int(qs.get("limit", ["50"])[0] or 50), 200)
+        if not root:
+            self.send_error_json("root is required", 400)
+            return
+        local_root = safe_resolve(root)
+        if not local_root or not os.path.isdir(local_root):
+            self.send_error_json("Not a folder: " + str(root), 400)
+            return
+        if not query:
+            self.send_json({"results": []})
+            return
+
+        import time
+        deadline = time.time() + 3.0  # seconds
+        results = []
+        from collections import deque
+        queue = deque([local_root])
+        while queue and len(results) < limit and time.time() < deadline:
+            cur = queue.popleft()
+            try:
+                with os.scandir(cur) as it:
+                    for entry in it:
+                        if len(results) >= limit or time.time() >= deadline:
+                            break
+                        try:
+                            is_dir = entry.is_dir()
+                        except OSError:
+                            continue
+                        name = entry.name
+                        low = name.lower()
+                        if query in low:
+                            results.append({
+                                "name": name,
+                                "path": (cur.replace("\\", "/").rstrip("/")
+                                         + "/" + name),
+                                "kind": "directory" if is_dir else "file",
+                            })
+                        if is_dir and low not in self.SKIP_DIRS:
+                            queue.append(entry.path)
+            except (PermissionError, OSError):
+                continue
+        self.send_json({"root": local_root.replace("\\", "/"),
+                        "query": query, "results": results})
 
     def handle_drives(self):
         drives = []
