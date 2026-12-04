@@ -623,21 +623,21 @@ document.getElementById('ctx-open').addEventListener('click', () => {
   else if (ctxTarget.kind === 'file') previewInPage(ctxTarget);
 });
 
-document.getElementById('ctx-rename').addEventListener('click', () => {
+document.getElementById('ctx-rename').addEventListener('click', async () => {
   hideCtxMenu();
   if (!ctxTarget) return;
-  const newName = showPrompt('Rename', 'New name:', ctxTarget.name);
-  if (!newName || newName === ctxTarget.name) return;
+  const newName = await showPrompt('Rename', 'New name:', ctxTarget.name);
+  if (!newName || !newName.trim() || newName === ctxTarget.name) return;
   const dir = parentOf(ctxTarget.path) || '';
   const dest = dir.replace(/\/$/, '') + '/' + newName.trim();
   moveEntry(ctxTarget.path, dest, ctxTarget.name);
 });
 
-document.getElementById('ctx-move').addEventListener('click', () => {
+document.getElementById('ctx-move').addEventListener('click', async () => {
   hideCtxMenu();
   if (!ctxTarget) return;
-  const dest = showPrompt('Move to', 'Destination folder:', '');
-  if (!dest) return;
+  const dest = await showPrompt('Move to', 'Destination folder:', '');
+  if (!dest || !dest.trim()) return;
   moveEntry(ctxTarget.path, dest.trim(), ctxTarget.name);
 });
 

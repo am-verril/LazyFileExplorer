@@ -152,9 +152,12 @@ async function showFile(item) {
       addSaveButton(p.bar);
       ta.focus();
     } else {
+      // No inline preview for this type (archives, executables, etc.):
+      // open it with its default application instead — never a download.
+      openSelected();
       const note = document.createElement('div');
       note.className = 'lfxpv-note';
-      note.textContent = 'No inline preview for .' + ext + ' files. Use "Open in a new tab".';
+      note.textContent = 'No inline preview for .' + ext + ' files — opening with the default application.';
       p.content.appendChild(note);
     }
   } catch (err) {
@@ -237,19 +240,21 @@ function fetchOfficeText(path) {
   });
 }
 
-// Open the selected file: Office documents launch their native app
-// (Word/Excel/PowerPoint) via the server's /api/open; everything else
-// opens in a real browser tab.
-const OFFICE_EXT = new Set(['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'rtf', 'odt', 'ods']);
+// Types that preview natively in the browser (tab open makes sense):
+// images, PDFs, text, and the video/audio Chrome renders inline.
+// Everything else — Office docs, archives, executables, unknown types —
+// opens with its default application via /api/open. No downloads.
+const NATIVE_TAB_EXT = new Set(['pdf'].concat(Array.from(IMAGE_EXT)));
 
 function openSelected() {
   if (!selected) return;
-  if (OFFICE_EXT.has(extOf(selected.name))) {
+  const ext = extOf(selected.name);
+  if (NATIVE_TAB_EXT.has(ext)) {
+    window.open(SERVER + '/api/file?path=' + encodeURIComponent(selected.path), '_blank');
+  } else {
     chrome.runtime.sendMessage({ type: 'lfx-office-open', path: selected.path }, () => {
       void chrome.runtime.lastError;
     });
-  } else {
-    window.open(SERVER + '/api/file?path=' + encodeURIComponent(selected.path), '_blank');
   }
 }
 
