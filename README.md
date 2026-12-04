@@ -13,9 +13,11 @@ side of your Chrome Window.
 - Edit text files right from Chrome
 - Pin your favorite folders.
 - Organize files, rename, delete. Drag rows onto folders to move them.
-- Drag a file out of the panel into any web page (upload inputs, email
-  attachments) — it arrives as a real file. Drag it out of Chrome to the
-  desktop or Explorer and it downloads there.
+- Drag a file out of the panel: dropping it on the desktop, Explorer, or
+  another app downloads it there. Dropping it on a web page delivers the
+  file's path as text (browsers do not allow script-initiated drags to
+  carry real file bytes onto form upload inputs — a Chrome platform
+  limit, not an extension choice).
 
 ## Prerequisites
 

@@ -202,6 +202,38 @@ function sortEntries(entries) {
   });
 }
 
+// Re-sort the already-rendered tree IN PLACE: moving existing DOM nodes
+// (appendChild re-parents without destroying) preserves the scroll
+// position naturally — no rebuild, no clamp, no jump. Row metadata lives
+// on the node (dataset.path/kind, .name text, sort key on dataset).
+function resortTree() {
+  const rowMeta = (row) => {
+    const path = row.dataset.path || '';
+    return {
+      kind: row.dataset.kind,
+      name: (row.querySelector('.name') || {}).textContent || path.split('/').pop(),
+      size: Number(row.dataset.size || 0),
+      mtime: Number(row.dataset.mtime || 0),
+    };
+  };
+  const cmp = SORTS[sort.field].cmp;
+  const dir = sort.asc ? 1 : -1;
+  const order = (a, b) => {
+    const ra = rowMeta(a), rb = rowMeta(b);
+    if (ra.kind !== rb.kind) return ra.kind === 'directory' ? -1 : 1;
+    const c = cmp(ra, rb) * dir;
+    if (c !== 0) return c;
+    return ra.name.localeCompare(rb.name);
+  };
+  // Re-sort every .children container and the pin box order stays as-is.
+  const boxes = els.tree.querySelectorAll('.children');
+  for (const box of boxes) {
+    const rows = Array.from(box.children).filter((n) => n.classList && n.classList.contains('item'));
+    for (const row of rows) box.appendChild(row); // keep others (err rows) in place
+    rows.sort(order).forEach((row) => box.appendChild(row));
+  }
+}
+
 // ---------- Tree ----------
 
 let treeSeq = 0;
@@ -341,6 +373,8 @@ function makeFileRow(item) {
   row.draggable = true;   // drag onto folder rows to move
   row.dataset.path = item.path;
   row.dataset.kind = 'file';
+  row.dataset.size = item.size || 0;
+  row.dataset.mtime = item.mtime || 0;
   row.innerHTML =
     `<span class="toggle"></span>` +
     `<span class="icon">${iconFor(item)}</span>` +
@@ -734,10 +768,14 @@ async function createEntry(parent, name, kind) {
 // drop), so the dragged path is tracked in a variable instead.
 let draggingPath = null;
 
-// Max bytes embedded in a drag (keeps dragstart instant); larger files
-// still carry DownloadURL for OS drag-out and the path for internal moves.
-const DRAG_FILE_MAX = 30 * 1024 * 1024;
-
+// A drag from the panel can carry three things:
+// - the file path (text) — accepted by terminals, address bars, and our
+//   own folder rows for moves
+// - DownloadURL — lets a file be dropped OUT of Chrome onto the desktop,
+//   Explorer, or other apps; Chrome downloads it at the drop target
+// Script-created drags can NOT carry real File objects in Chromium (only
+// OS-initiated drags can), so dropping onto a web form's upload input is
+// a platform limitation — the file's path/URL text is delivered instead.
 els.tree.addEventListener('dragstart', (e) => {
   const row = e.target.closest('.item');
   if (!row || !row.dataset.path) return;
@@ -748,29 +786,7 @@ els.tree.addEventListener('dragstart', (e) => {
   draggingPath = path;
   e.dataTransfer.setData('application/x-lfx-path', path);
   e.dataTransfer.setData('text/plain', path);
-
   if (kind === 'file') {
-    // Real File payload so web pages accept the drop on upload inputs,
-    // attach dialogs, etc. Sync XHR (data must be set before dragstart
-    // returns) can't use responseType, so bytes arrive via x-user-defined
-    // responseText and are re-packed into a byte string.
-    try {
-      const xhr = new XMLHttpRequest();
-      xhr.open('GET', SERVER + '/api/file?path=' + encodeURIComponent(path), false);
-      xhr.overrideMimeType('text/plain; charset=x-user-defined');
-      xhr.send(null);
-      if (xhr.status === 200 && xhr.responseText.length <= DRAG_FILE_MAX) {
-        // Each char's low byte is the original byte value.
-        const bytes = new Uint8Array(xhr.responseText.length);
-        for (let i = 0; i < bytes.length; i++) {
-          bytes[i] = xhr.responseText.charCodeAt(i) & 0xff;
-        }
-        const blob = new Blob([bytes], { type: 'application/octet-stream' });
-        e.dataTransfer.items.add(new File([blob], name));
-      }
-    } catch (err) { /* too large or offline: path drag still works */ }
-    // DownloadURL lets the file be dropped out of Chrome (desktop,
-    // Explorer, other apps): the browser downloads it at the drop target.
     try {
       e.dataTransfer.setData(
         'DownloadURL',
@@ -778,8 +794,7 @@ els.tree.addEventListener('dragstart', (e) => {
         SERVER + '/api/file?path=' + encodeURIComponent(path));
     } catch (err) { /* ignore */ }
   }
-
-  // copy+move: external targets copy the bytes, internal folder rows move.
+  // copy+move: external targets copy, internal folder rows move.
   e.dataTransfer.effectAllowed = 'copyMove';
   row.classList.add('dragging');
 });
@@ -960,9 +975,9 @@ sortMenu.addEventListener('click', (e) => {
   saveSortPrefs();
   refreshSortMenu();
   sortMenu.hidden = true;
-  // Re-render but keep the scroll position (see renderTree's scrollTop
-  // handling): sorting re-orders rows in place.
-  renderTree({ keepScroll: true });
+  // Re-sort the existing rows in place — DOM node moves preserve the
+  // scroll position, so the view never jumps.
+  resortTree();
 });
 
 // Close the sort menu when clicking anywhere else.
