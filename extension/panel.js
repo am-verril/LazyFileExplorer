@@ -659,7 +659,11 @@ document.getElementById('ctx-open').addEventListener('click', () => {
   hideCtxMenu();
   if (!ctxTarget) return;
   if (ctxTarget.kind === 'directory') jumpTo(ctxTarget.path);
-  else if (ctxTarget.kind === 'file') previewInPage(ctxTarget);
+  else if (ctxTarget.kind === 'file') {
+    // Right-click Open skips the preview: PDFs/images open directly in a
+    // Chrome tab; Office and other types launch their native app.
+    chrome.runtime.sendMessage({ type: 'lfx-open', path: ctxTarget.path, name: ctxTarget.name });
+  }
 });
 
 // Reveal in an Explorer window, item selected.

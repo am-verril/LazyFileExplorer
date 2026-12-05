@@ -131,6 +131,23 @@ async function showFile(item) {
       p.content.className = 'media';
       p.content.appendChild(img);
     } else if (ext === 'pdf') {
+      // Heavy PDFs: base64 through message passing is slow (whole file,
+      // +33% inflation, one giant IPC message). Above the threshold,
+      // stream instead: a direct URL in an iframe (Chrome's PDF viewer
+      // HTTP-streams with range requests) — but data: URLs are the only
+      // cross-origin-safe option from https pages, so heavy files skip
+      // the overlay and open in a real tab, which streams natively.
+      const SMALL_PDF = 4 * 1024 * 1024; // preview inline up to 4 MB
+      const head = await fetchHead(item.path);
+      const size = head ? head.size : 0;
+      if (size > SMALL_PDF) {
+        openSelected();
+        const note = document.createElement('div');
+        note.className = 'lfxpv-note';
+        note.textContent = 'Large PDF (' + Math.round(size / 1048576) + ' MB) — opened in a tab for fast streaming.';
+        p.content.appendChild(note);
+        return;
+      }
       const resp = await apiFile(item.path);
       const frame = document.createElement('iframe');
       frame.src = 'data:' + resp.mime + ';base64,' + resp.b64;
@@ -244,6 +261,19 @@ function fetchOfficeText(path) {
 // Everything else — Office docs, archives, executables, unknown types —
 // opens with its default application via /api/open. No downloads.
 const NATIVE_TAB_EXT = new Set(['pdf'].concat(Array.from(IMAGE_EXT)));
+
+
+// HEAD request via the background worker for the file's size.
+function fetchHead(path) {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ type: 'lfx-head', path }, (resp) => {
+        if (chrome.runtime.lastError || !resp || !resp.ok) { resolve(null); return; }
+        resolve({ size: resp.size });
+      });
+    } catch (e) { resolve(null); }
+  });
+}
 
 function openSelected() {
   if (!selected) return;

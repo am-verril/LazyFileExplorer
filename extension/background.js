@@ -212,6 +212,42 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     showPreviewInTab(msg).then(sendResponse);
     return true; // async response
   }
+  if (msg && msg.type === 'lfx-open') {
+    // Right-click Open from the panel: browser-renderable types
+    // (PDF/images) open in a real tab; everything else launches its
+    // native application.
+    (async () => {
+      const NATIVE_TAB = new Set(['pdf', 'png', 'jpg', 'jpeg', 'gif',
+                                  'webp', 'bmp', 'svg', 'ico', 'avif']);
+      const ext = (msg.name.split('.').pop() || '').toLowerCase();
+      if (NATIVE_TAB.has(ext)) {
+        chrome.tabs.create({ url: SERVER + '/api/file?path=' + encodeURIComponent(msg.path) });
+      } else {
+        try {
+          await fetch(SERVER + '/api/open', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: msg.path }),
+          });
+        } catch (e) { /* server unreachable */ }
+      }
+      sendResponse({ ok: true });
+    })();
+    return true; // async response
+  }
+  if (msg && msg.type === 'lfx-head') {
+    // HEAD request for a file's size (heavy-PDF routing).
+    (async () => {
+      try {
+        const res = await fetch(SERVER + '/api/file?path=' + encodeURIComponent(msg.path),
+                                { method: 'HEAD', cache: 'no-store' });
+        sendResponse({ ok: res.ok, size: Number(res.headers.get('Content-Length')) || 0 });
+      } catch (e) {
+        sendResponse({ ok: false, size: 0 });
+      }
+    })();
+    return true; // async response
+  }
   if (msg && msg.type === 'lfx-office-open') {
     // Launch the file's native application (Word/Excel/PowerPoint) via
     // the server's /api/open.

@@ -105,6 +105,29 @@ class Handler(SimpleHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             return None
 
+    def do_HEAD(self):
+        # HEAD support (file-size checks for preview routing): same
+        # resolution as GET, headers only, no body.
+        parsed = urlparse(self.path)
+        route = parsed.path
+        if route == "/api/file":
+            local = safe_resolve(self.query_path())
+            if not local or not os.path.isfile(local):
+                self.send_error_json("File not found", 404)
+                return
+            try:
+                size = os.stat(local).st_size
+            except OSError:
+                self.send_error_json("Stat failed", 500)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type",
+                             mimetypes.guess_type(local)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(size))
+            self.end_headers()
+            return
+        self.send_error_json("Unknown route", 404)
+
     def do_POST(self):
         parsed = urlparse(self.path)
         route = parsed.path

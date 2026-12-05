@@ -34,25 +34,49 @@ side of your Chrome Window.
 
 ## Installation
 
+**Step 1 - download the repository:**
 
-**Step 1 — download the repository:**
-
-Run this on the terminal:
+Option A - with Git (run this in a terminal):
 ```
 git clone https://github.com/am-verril/LazyFileExplorer.git
 ```
 
-Or download the repository as a ZIP:
-- click the green **Code** button in the repository
-- **Download ZIP**
-- Right-click the ZIP → *Extract all…*.
+Option B - without Git:
+1. Go to <https://github.com/am-verril/LazyFileExplorer>.
+2. Click the green **Code** button, then **Download ZIP**.
+3. Find the downloaded file (usually in your *Downloads* folder, named
+   `LazyFileExplorer-main.zip`).
+4. Right-click it, choose **Extract All...**, and click **Extract**.
+   This creates a folder called `LazyFileExplorer-main`.
 
-**Step 2 — go into the folder:**
+**Step 2 - open the folder in a terminal (no experience needed):**
 
-Go to the folder in the terminal:
+A *terminal* (also called a *command prompt*) is a window where you
+type commands instead of clicking. Windows has one built in. The
+easiest way to open it, already inside the right folder:
+
+1. Open the folder you downloaded or extracted, in the normal File
+   Explorer window.
+2. Click once on the address bar at the top (the box that shows the
+   folder's location).
+3. The text becomes editable. Select it all and delete it.
+4. Type `cmd` and press **Enter**.
+
+A black window opens. Everything you type there now happens inside
+your folder - no navigation needed.
+
+(Prefer the classic way? Press the Windows key, type `cmd`, press
+Enter, then type the line below and press Enter - but first replace
+the example path with wherever your folder actually is, keeping the
+quotes and the / marks:)
 ```
-cd LazyFileExplorer
+cd "C:\\Users\\YourName\\Downloads\\LazyFileExplorer-main"
 ```
+`cd` means *change directory* - it moves the terminal into a folder,
+the same way double-clicking a folder moves File Explorer into it.
+
+To confirm you're in the right place, type `dir` and press Enter: you
+should see files like `install.py` and `server.py` in the listing.
 
 **Step 3**
 
