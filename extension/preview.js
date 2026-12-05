@@ -141,10 +141,11 @@ async function showFile(item) {
       const head = await fetchHead(item.path);
       const size = head ? head.size : 0;
       if (size > SMALL_PDF) {
-        openSelected();
+        // Too heavy to preview inline: show a note and stay put. The
+        // user decides — clicking Open opens a real (streaming) tab.
         const note = document.createElement('div');
         note.className = 'lfxpv-note';
-        note.textContent = 'Large PDF (' + Math.round(size / 1048576) + ' MB) — opened in a tab for fast streaming.';
+        note.textContent = 'File too heavy to preview (' + Math.round(size / 1048576) + ' MB PDF). Click Open to view it.';
         p.content.appendChild(note);
         return;
       }
