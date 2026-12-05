@@ -9,10 +9,10 @@ side of your Chrome Window.
 ## Features
 
 - Save a few clicks (by not having to open your File Explorer)
+- Organize, rename, delete, duplicate, copy-paste files
 - Preview images, PDFs, and text files on Chrome
-- Edit text files right from Chrome
-- Pin your favorite folders.
-- Organize files, rename, delete, duplicate, copy-paste
+- Edit text files right away from Chrome
+- Pin your favorite folders
 
 ## Prerequisites
 
