@@ -40,7 +40,7 @@ Option B - without Git:
 4. Right-click it, choose **Extract All...**, and click **Extract**.
    This creates a folder called `LazyFileExplorer-main`.
 
-**Step 2 - open the folder in a terminal (no experience needed):**
+**Step 2 - open the folder in a terminal:**
 
 1. Open the folder you extracted in File Explorer
 2. Click once on the address bar at the top (the box that shows the
