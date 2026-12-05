@@ -218,7 +218,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // native application.
     (async () => {
       const NATIVE_TAB = new Set(['pdf', 'png', 'jpg', 'jpeg', 'gif',
-                                  'webp', 'bmp', 'svg', 'ico', 'avif']);
+                                  'webp', 'bmp', 'svg', 'ico', 'avif',
+                                  'mp4', 'webm', 'ogg', 'ogv', 'm4v',
+                                  'mov', 'mp3', 'wav', 'm4a', 'flac',
+                                  'opus']);
       const ext = (msg.name.split('.').pop() || '').toLowerCase();
       if (NATIVE_TAB.has(ext)) {
         chrome.tabs.create({ url: SERVER + '/api/file?path=' + encodeURIComponent(msg.path) });

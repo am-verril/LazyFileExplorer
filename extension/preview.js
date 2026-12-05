@@ -12,6 +12,9 @@ let pv = null;   // { overlay, bar, path, content }
 let selected = null;
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'avif']);
+// Formats Chrome renders in a <video>/<audio> tag. mkv/avi fall back
+// to the no-preview note + native Open.
+const VIDEO_EXT = new Set(['mp4', 'webm', 'ogg', 'ogv', 'm4v', 'mov', 'mp3', 'wav', 'm4a', 'flac', 'opus']);
 const TEXT_EXT = new Set([
   'txt', 'md', 'markdown', 'log', 'csv', 'tsv', 'json', 'xml', 'yml', 'yaml',
   'ini', 'cfg', 'conf', 'toml', 'py', 'js', 'ts', 'jsx', 'tsx', 'css', 'html',
@@ -130,6 +133,27 @@ async function showFile(item) {
       img.alt = item.name;
       p.content.className = 'media';
       p.content.appendChild(img);
+    } else if (VIDEO_EXT.has(ext)) {
+      // Videos (and audio): render in a <video> tag with native controls.
+      // Heavy files skip the base64 pipeline (same policy as PDFs) —
+      // note + explicit Open instead of a surprise tab.
+      const SMALL_MEDIA = 8 * 1024 * 1024; // inline up to 8 MB
+      const head = await fetchHead(item.path);
+      const size = head ? head.size : 0;
+      if (size > SMALL_MEDIA) {
+        const note = document.createElement('div');
+        note.className = 'lfxpv-note';
+        note.textContent = 'File too heavy to preview (' + Math.round(size / 1048576) + ' MB ' + ext.toUpperCase() + '). Click Open to view it.';
+        p.content.appendChild(note);
+        return;
+      }
+      const resp = await apiFile(item.path);
+      const video = document.createElement('video');
+      video.controls = true;
+      video.autoplay = false;
+      video.src = 'data:' + resp.mime + ';base64,' + resp.b64;
+      p.content.className = 'media';
+      p.content.appendChild(video);
     } else if (ext === 'pdf') {
       // Heavy PDFs: base64 through message passing is slow (whole file,
       // +33% inflation, one giant IPC message). Above the threshold,
@@ -261,7 +285,9 @@ function fetchOfficeText(path) {
 // images, PDFs, text, and the video/audio Chrome renders inline.
 // Everything else — Office docs, archives, executables, unknown types —
 // opens with its default application via /api/open. No downloads.
-const NATIVE_TAB_EXT = new Set(['pdf'].concat(Array.from(IMAGE_EXT)));
+const NATIVE_TAB_EXT = new Set(['pdf']
+  .concat(Array.from(IMAGE_EXT))
+  .concat(Array.from(VIDEO_EXT)));
 
 
 // HEAD request via the background worker for the file's size.

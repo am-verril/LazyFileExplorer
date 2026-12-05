@@ -140,3 +140,9 @@
   flex-shrink: 0;
 }
 #lfxpv-save:hover { background: #3fb950; }
+
+/* Video preview: fit within the pane, keep controls */
+#lfxpv-content.media video {
+  max-width: 100%;
+  max-height: 100%;
+}

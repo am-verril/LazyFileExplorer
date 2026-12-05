@@ -32,10 +32,13 @@ function extOf(name) {
   return i === -1 ? '' : name.slice(i + 1).toLowerCase();
 }
 
+const VIDEO_EXT = new Set(['mp4', 'webm', 'ogg', 'ogv', 'm4v', 'mov', 'mp3', 'wav', 'm4a', 'flac', 'opus']);
+
 function iconFor(entry) {
   if (entry.kind === 'directory') return state.expanded.has(entry.path) ? '\u{1F5C1}' : '\u{1F5C0}';
   const ext = extOf(entry.name);
   if (IMAGE_EXT.has(ext)) return '\u{1F5BC}';
+  if (VIDEO_EXT.has(ext)) return '\u{1F3AC}';
   if (ext === 'pdf') return '\u{1F4D5}';
   return '\u{1F4C4}';
 }
