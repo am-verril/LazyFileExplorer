@@ -394,7 +394,7 @@ function makeFileRow(item) {
 
 // The panel stays a pure tree: clicking a file asks the background to show
 // the preview overlay in the current tab's page (large window next to this
-// panel). The overlay's bar handles ←/→, Open in a new tab, and ✕.
+// panel). The overlay's bar handles ←/→, Open, and ✕.
 function previewInPage(item) {
   chrome.runtime.sendMessage({ type: 'lfx-preview', path: item.path, name: item.name });
 }
@@ -711,12 +711,13 @@ async function copyEntry(srcPath, destFolder) {
       setStatus(data.error || 'Copy failed');
       return false;
     }
-    // Refresh so the new copy appears; reveal it in the tree.
+    // Refresh so the new copy appears — WITHOUT the reveal scroll: the
+    // view stays exactly where it is (no jumping). The status line
+    // confirms the action instead.
     const parent = parentOf(data.path) || destFolder;
     if (parent) state.expanded.add(parent);
-    state.revealTarget = data.path;
     state.root = null;
-    renderTree({ keepScroll: false });
+    renderTree({ keepScroll: true });
     return true;
   } catch (e) {
     setStatus('Copy failed: ' + e.message);

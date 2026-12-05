@@ -2,7 +2,7 @@
 // by the background worker when a file is previewed from the side panel.
 // The overlay replaces the site visually (leaving room for the right-docked
 // side panel) and shows the file with a top bar: ←/→ file stepping,
-// "Open in a new tab", and ✕ to restore the site. All file bytes come via
+// "Open", and ✕ to restore the site. All file bytes come via
 // the background worker as base64 data: URLs — the host page's own origin
 // and permissions never matter.
 
@@ -43,8 +43,8 @@ function buildOverlay() {
   const openBtn = document.createElement('button');
   openBtn.type = 'button';
   openBtn.id = 'lfxpv-open';
-  openBtn.title = 'Open in a new tab (Enter or double-click)';
-  openBtn.textContent = 'Open in a new tab \u2197';
+  openBtn.title = 'Open (Enter or double-click)';
+  openBtn.textContent = 'Open \u2197';
   const openX = document.createElement('button');
   openX.type = 'button';
   openX.id = 'lfxpv-x';
@@ -116,7 +116,7 @@ async function showFile(item) {
       p.content.appendChild(pre);
       const note = document.createElement('div');
       note.className = 'lfxpv-note';
-      note.textContent = 'Text extracted from ' + item.name + ' — "Open in a new tab" launches the full application.';
+      note.textContent = 'Text extracted from ' + item.name + ' — "Open" launches the full application.';
       note.style.position = 'absolute';
       note.style.bottom = '8px';
       note.style.left = '0';
@@ -153,11 +153,10 @@ async function showFile(item) {
       ta.focus();
     } else {
       // No inline preview for this type (archives, executables, etc.):
-      // open it with its default application instead — never a download.
-      openSelected();
+      // show a note — opening happens only via the Open button.
       const note = document.createElement('div');
       note.className = 'lfxpv-note';
-      note.textContent = 'No inline preview for .' + ext + ' files — opening with the default application.';
+      note.textContent = 'No inline preview for .' + ext + ' files. Click Open to launch the default application.';
       p.content.appendChild(note);
     }
   } catch (err) {
