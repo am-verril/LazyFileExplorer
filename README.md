@@ -12,22 +12,13 @@ side of your Chrome Window.
 - Preview images, PDFs, and text files on Chrome
 - Edit text files right from Chrome
 - Pin your favorite folders.
-- Organize files, rename, delete, duplicate. Right-click for Copy and
-  Paste (within the panel) and Open file location (an Explorer window
-  with the item selected). Drag rows onto folders to move them.
-- Drag a file out of the panel: dropping it on the desktop, Explorer, or
-  another app downloads it there. Dropping it on a web page delivers the
-  file's path as text (browsers do not allow script-initiated drags to
-  carry real file bytes onto form upload inputs — a Chrome platform
-  limit, not an extension choice).
+- Organize files, rename, delete, duplicate, copy-paste
 
 ## Prerequisites
 
 1. **Google Chrome** (or a Chromium-based browser that supports side
    panels)
-2. **Python 3** installed and on your PATH. The helper program is a
-   single Python file using only the standard library — `python` must be
-   runnable from a command prompt. (Check with `python --version`. The
+2. **Python 3** installed and on your PATH. (Check with `python --version`. The
    installer from [python.org](https://python.org) has a checkbox for
    this: *Add python to PATH*.)
 3. **Git** (optional)
@@ -36,13 +27,13 @@ side of your Chrome Window.
 
 **Step 1 - download the repository:**
 
-Option A - with Git (run this in a terminal):
+Option A - with Git in terminal:
 ```
 git clone https://github.com/am-verril/LazyFileExplorer.git
 ```
 
 Option B - without Git:
-1. Go to <https://github.com/am-verril/LazyFileExplorer>.
+1. Visit repository: <https://github.com/am-verril/LazyFileExplorer>.
 2. Click the green **Code** button, then **Download ZIP**.
 3. Find the downloaded file (usually in your *Downloads* folder, named
    `LazyFileExplorer-main.zip`).
@@ -51,19 +42,13 @@ Option B - without Git:
 
 **Step 2 - open the folder in a terminal (no experience needed):**
 
-A *terminal* (also called a *command prompt*) is a window where you
-type commands instead of clicking. Windows has one built in. The
-easiest way to open it, already inside the right folder:
-
-1. Open the folder you downloaded or extracted, in the normal File
-   Explorer window.
+1. Open the folder you extracted in File Explorer
 2. Click once on the address bar at the top (the box that shows the
    folder's location).
-3. The text becomes editable. Select it all and delete it.
+3. Once the text becomes editable, select it all and delete it.
 4. Type `cmd` and press **Enter**.
 
-A black window opens. Everything you type there now happens inside
-your folder - no navigation needed.
+A terminal will open.
 
 (Prefer the classic way? Press the Windows key, type `cmd`, press
 Enter, then type the line below and press Enter - but first replace
@@ -120,9 +105,3 @@ Security notes: the server binds to 127.0.0.1 only (not reachable from
 other machines), is strictly read-only, and uses only the Python standard
 library. The extension requests only the permissions it needs
 (storage, native messaging, side panel, scripting).
-
-## Manual run (optional)
-
-`python server.py` starts the server by hand and opens the standalone
-explorer page at `http://localhost:8737` — useful for debugging or when
-Chrome isn't running.
