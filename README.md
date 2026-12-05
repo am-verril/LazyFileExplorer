@@ -12,7 +12,9 @@ side of your Chrome Window.
 - Preview images, PDFs, and text files on Chrome
 - Edit text files right from Chrome
 - Pin your favorite folders.
-- Organize files, rename, delete. Drag rows onto folders to move them.
+- Organize files, rename, delete, duplicate. Right-click for Copy and
+  Paste (within the panel) and Open file location (an Explorer window
+  with the item selected). Drag rows onto folders to move them.
 - Drag a file out of the panel: dropping it on the desktop, Explorer, or
   another app downloads it there. Dropping it on a web page delivers the
   file's path as text (browsers do not allow script-initiated drags to

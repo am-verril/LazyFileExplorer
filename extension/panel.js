@@ -600,6 +600,7 @@ function goTo(path) {
 
 const ctxMenu = document.getElementById('ctx-menu');
 let ctxTarget = null; // { name, path, kind } of the right-clicked row
+let clipPath = null;  // copied entry (Copy -> Paste within the panel)
 
 // Right-click a tree row: full menu. Right-click empty tree space: only
 // New Folder / New Text Document (created inside the active folder).
@@ -624,10 +625,14 @@ els.tree.addEventListener('contextmenu', (e) => {
 });
 
 function setCtxItemEnabled(onRow) {
-  for (const id of ['ctx-open', 'ctx-rename', 'ctx-move', 'ctx-delete']) {
+  for (const id of ['ctx-open', 'ctx-reveal', 'ctx-copy', 'ctx-duplicate',
+                    'ctx-rename', 'ctx-move', 'ctx-delete']) {
     const b = document.getElementById(id);
     if (b) b.hidden = !onRow;
   }
+  // Paste needs a copied item on the internal clipboard.
+  const paste = document.getElementById('ctx-paste');
+  if (paste) paste.disabled = !clipPath;
 }
 
 function hideCtxMenu() {
@@ -656,6 +661,68 @@ document.getElementById('ctx-open').addEventListener('click', () => {
   if (ctxTarget.kind === 'directory') jumpTo(ctxTarget.path);
   else if (ctxTarget.kind === 'file') previewInPage(ctxTarget);
 });
+
+// Reveal in an Explorer window, item selected.
+document.getElementById('ctx-reveal').addEventListener('click', () => {
+  hideCtxMenu();
+  if (!ctxTarget) return;
+  fetch(SERVER + '/api/reveal', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: ctxTarget.path }),
+  }).catch(() => setStatus('Reveal failed'));
+});
+
+// Copy remembers the entry; Paste copies it into the target folder.
+document.getElementById('ctx-copy').addEventListener('click', () => {
+  hideCtxMenu();
+  if (!ctxTarget) return;
+  clipPath = ctxTarget.path;
+  setStatus('Copied ' + ctxTarget.name);
+  // Refresh the menu so Paste enables next time it opens.
+});
+
+document.getElementById('ctx-paste').addEventListener('click', async () => {
+  hideCtxMenu();
+  if (!clipPath) return;
+  const dest = targetParentFolder();
+  const name = clipPath.split('/').filter(Boolean).pop();
+  const entry = await copyEntry(clipPath, dest);
+  if (entry) setStatus('Pasted ' + name);
+});
+
+// Duplicate: copy beside the original (server auto-names "- Copy").
+document.getElementById('ctx-duplicate').addEventListener('click', () => {
+  hideCtxMenu();
+  if (!ctxTarget) return;
+  copyEntry(ctxTarget.path, parentOf(ctxTarget.path) || '')
+    .then((ok) => { if (ok) setStatus('Duplicated ' + ctxTarget.name); });
+});
+
+async function copyEntry(srcPath, destFolder) {
+  try {
+    const res = await fetch(SERVER + '/api/copy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: srcPath, to: destFolder || undefined }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus(data.error || 'Copy failed');
+      return false;
+    }
+    // Refresh so the new copy appears; reveal it in the tree.
+    const parent = parentOf(data.path) || destFolder;
+    if (parent) state.expanded.add(parent);
+    state.revealTarget = data.path;
+    state.root = null;
+    renderTree({ keepScroll: false });
+    return true;
+  } catch (e) {
+    setStatus('Copy failed: ' + e.message);
+    return false;
+  }
+}
 
 document.getElementById('ctx-rename').addEventListener('click', async () => {
   hideCtxMenu();

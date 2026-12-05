@@ -14,6 +14,7 @@ Open: http://localhost:8737
 import json
 import mimetypes
 import os
+import subprocess
 import sys
 import threading
 import webbrowser
@@ -115,6 +116,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.handle_delete()
         elif route == "/api/open":
             self.handle_open()
+        elif route == "/api/copy":
+            self.handle_copy()
+        elif route == "/api/reveal":
+            self.handle_reveal()
         else:
             self.send_error_json("Unknown route: " + route, 404)
 
@@ -258,6 +263,73 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_error_json("Delete failed: " + str(e), 500)
                 return
             self.send_json({"ok": True})
+
+    # Copy a file or folder: {"path": "...", "to": "dest folder"}.
+    # If no destination, copies beside the original with " - Copy" naming
+    # (incrementing like Explorer). Never overwrites existing files.
+    def handle_copy(self):
+        body = self.read_json_body()
+        if not body or not body.get("path"):
+            self.send_error_json("path is required", 400)
+            return
+        src_path = safe_resolve(body["path"])
+        if not src_path or not os.path.exists(src_path):
+            self.send_error_json("Path not found: " + str(body.get("path")), 404)
+            return
+        dest_dir = safe_resolve(body.get("to") or os.path.dirname(src_path))
+        if not dest_dir or not os.path.isdir(dest_dir):
+            self.send_error_json("Not a folder: " + str(body.get("to")), 400)
+            return
+        base = os.path.basename(src_path)
+        stem, ext = os.path.splitext(base)
+        dest = os.path.join(dest_dir, base)
+        if os.path.exists(dest):
+            # Explorer-style "name - Copy", then "name - Copy (2)"...
+            n = 1
+            while True:
+                # n=1: "name - Copy", n=2: "name - Copy (2)", ...
+                suffix = "" if n == 1 else " (%d)" % n
+                dest = os.path.join(dest_dir, "%s - Copy%s%s" % (stem, suffix, ext))
+                if not os.path.exists(dest):
+                    break
+                n += 1
+        try:
+            if os.path.isdir(src_path):
+                import shutil
+                shutil.copytree(src_path, dest)
+            else:
+                import shutil
+                shutil.copy2(src_path, dest)
+        except PermissionError:
+            self.send_error_json("Permission denied: " + dest, 403)
+            return
+        except OSError as e:
+            self.send_error_json("Copy failed: " + str(e), 500)
+            return
+        self.send_json({"ok": True, "path": dest.replace("\\", "/")})
+
+    # Reveal a file's location in the OS file manager (Explorer window,
+    # item selected). {"path": "..."}.
+    def handle_reveal(self):
+        body = self.read_json_body()
+        if not body or not body.get("path"):
+            self.send_error_json("path is required", 400)
+            return
+        local = safe_resolve(body["path"])
+        parent = os.path.dirname(local) if local else None
+        if not local or not parent or not os.path.exists(parent):
+            self.send_error_json("Path not found: " + str(body.get("path")), 404)
+            return
+        try:
+            if os.name == "nt":
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(local)])
+            else:
+                cmd = "xdg-open" if os.path.exists("/usr/bin/xdg-open") else "open"
+                subprocess.Popen([cmd, parent], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+            self.send_json({"ok": True})
+        except OSError as e:
+            self.send_error_json("Reveal failed: " + str(e), 500)
 
     # Open a file with the OS default application (Word/Excel/PowerPoint
     # launch locally). {"path": "..."}.

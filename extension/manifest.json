@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LazyFileExplorer",
-  "version": "3.13.1",
+  "version": "3.14.0",
   "description": "File explorer that lives inside Chrome",
   "permissions": [
     "storage",
