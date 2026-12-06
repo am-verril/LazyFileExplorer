@@ -1225,8 +1225,9 @@ document.getElementById('path-form').addEventListener('submit', (e) => {
     clearSearch();
     els.pathInput.value = '';
   } else {
-    const first = els.tree.querySelector('.item[data-kind]');
-    if (first) first.click();
+    // Free text: run (or re-run) the search and show the results —
+    // never auto-open the top hit. The user picks from the list.
+    runSearch(p);
   }
 });
 els.backBtn.addEventListener('click', goBack);
