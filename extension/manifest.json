@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "LazyFileExplorer",
-  "version": "3.17.0",
+  "version": "3.18.0",
   "description": "File explorer that lives inside Chrome",
   "permissions": [
     "storage",
     "nativeMessaging",
     "sidePanel",
     "scripting",
-    "tabs"
+    "tabs",
+    "bookmarks"
   ],
   "host_permissions": [
     "http://localhost:8737/*"
@@ -16,9 +17,9 @@
   "commands": {
     "toggle-panel": {
       "suggested_key": {
-        "default": "Ctrl+B"
+        "default": "Ctrl+Shift+B"
       },
-      "description": "Open the LazyFileExplorer side panel"
+      "description": "Toggle the LazyFileExplorer side panel"
     }
   },
   "background": {

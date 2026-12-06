@@ -279,6 +279,7 @@ async function renderTree({ keepScroll = false } = {}) {
   state.root = roots;
 
   renderPinRows();
+  await renderBookmarks();
   for (const rootEntry of roots) {
     await renderDir(rootEntry, els.tree, true);
     if (seq !== treeSeq) return;
@@ -464,6 +465,80 @@ async function savePins() {
   if (JSON.stringify(check) !== JSON.stringify(state.pins)) {
     setStatus('Pin save failed — storage quota? Try clearing the offline cache.');
   }
+}
+
+// ---------- Bookmarks (chrome.bookmarks) ----------
+// Shown as a special section after the pins: the Chrome bookmarks tree,
+// browsable like a drive. Folders expand in place; links open in a real
+// tab on click. Virtual paths: bookmarks://<id>.
+
+const BOOKMARKS_ROOT = 'bookmarks://';
+const expandedBookmarks = new Set();
+
+function renderBookmarks() {
+  return new Promise((resolve) => {
+    if (!chrome.bookmarks) { resolve(); return; }
+    chrome.bookmarks.getTree((tree) => {
+      const root = tree && tree[0];
+      if (root) renderBookmarkNode(root, els.tree, /*depth*/0);
+      resolve();
+    });
+  });
+}
+
+function renderBookmarkNode(node, container, depth) {
+  if (!node.children) return; // link handled separately
+  // The invisible root ('0') gets rendered as one 'Bookmarks' row.
+  const isRoot = node.id === '0';
+  const row = document.createElement('div');
+  const isOpen = expandedBookmarks.has(BOOKMARKS_ROOT + node.id);
+  row.className = 'item' + (isRoot ? ' bookmarks-root' : '');
+  row.tabIndex = -1;
+  row.dataset.path = BOOKMARKS_ROOT + node.id;
+  row.dataset.kind = 'bookmark-folder';
+  row.draggable = false;
+  const name = isRoot ? 'Bookmarks' : node.title;
+  row.innerHTML =
+    '<span class="toggle">' + (isRoot ? '\u{1F516}' : (isOpen ? '\u25BC' : '\u25B6')) + '</span>' +
+    '<span class="icon">' + (isRoot ? '\u{1F516}' : '\u{1F5C0}') + '</span>' +
+    '<span class="name">' + escapeHtml(name || 'Untitled') + '</span>';
+  row.title = isRoot ? 'Your Chrome bookmarks' : (name || '');
+  row.addEventListener('click', () => {
+    if (expandedBookmarks.has(row.dataset.path)) expandedBookmarks.delete(row.dataset.path);
+    else expandedBookmarks.add(row.dataset.path);
+    renderTree();
+  });
+  container.appendChild(row);
+
+  if (isOpen || isRoot) {
+    const childBox = document.createElement('div');
+    childBox.className = 'children';
+    container.appendChild(childBox);
+    for (const child of node.children) {
+      if (child.children) {
+        renderBookmarkNode(child, childBox, depth + 1);
+      } else {
+        childBox.appendChild(makeBookmarkLinkRow(child));
+      }
+    }
+  }
+}
+
+function makeBookmarkLinkRow(node) {
+  const row = document.createElement('div');
+  row.className = 'item bookmark-link';
+  row.tabIndex = -1;
+  row.dataset.path = node.url || '';
+  row.dataset.kind = 'bookmark-link';
+  row.title = node.url || '';
+  row.innerHTML =
+    '<span class="toggle"></span>' +
+    '<span class="icon">\u{1F517}</span>' +
+    '<span class="name">' + escapeHtml(node.title || node.url || 'Untitled') + '</span>';
+  row.addEventListener('click', () => {
+    if (node.url) window.open(node.url, '_blank');
+  });
+  return row;
 }
 
 function renderPinRows() {

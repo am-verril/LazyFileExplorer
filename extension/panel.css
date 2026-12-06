@@ -339,3 +339,9 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ---------- Bookmarks ---------- */
+
+.item.bookmarks-root .name { color: #e8c66a; }
+.item.bookmark-link .name { color: #9cdcfe; }
+.item.bookmark-link .icon { opacity: 0.8; }
