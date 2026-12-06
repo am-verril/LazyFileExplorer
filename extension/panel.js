@@ -480,29 +480,32 @@ function renderBookmarks() {
     if (!chrome.bookmarks) { resolve(); return; }
     chrome.bookmarks.getTree((tree) => {
       const root = tree && tree[0];
-      if (root) renderBookmarkNode(root, els.tree, /*depth*/0);
+      if (!root) { resolve(); return; }
+      // Flatten: skip Chrome's fixed container nodes (Bookmarks bar,
+      // Other bookmarks, Mobile bookmarks) — their children merge
+      // directly under our single 'Bookmarks' section.
+      const isChromeContainer = (n) => n.id === '1' || n.id === '2' || n.id === '3';
+      renderFlatBookmarks(root, els.tree, isChromeContainer);
       resolve();
     });
   });
 }
 
-function renderBookmarkNode(node, container, depth) {
-  if (!node.children) return; // link handled separately
-  // The invisible root ('0') gets rendered as one 'Bookmarks' row.
-  const isRoot = node.id === '0';
+// One visible 'Bookmarks' row; below it, the merged children of every
+// Chrome container (containers themselves are not rendered).
+function renderFlatBookmarks(root, container, isChromeContainer) {
+  const isOpen = expandedBookmarks.has(BOOKMARKS_ROOT + 'all');
   const row = document.createElement('div');
-  const isOpen = expandedBookmarks.has(BOOKMARKS_ROOT + node.id);
-  row.className = 'item' + (isRoot ? ' bookmarks-root' : '');
+  row.className = 'item bookmarks-root';
   row.tabIndex = -1;
-  row.dataset.path = BOOKMARKS_ROOT + node.id;
+  row.dataset.path = BOOKMARKS_ROOT + 'all';
   row.dataset.kind = 'bookmark-folder';
   row.draggable = false;
-  const name = isRoot ? 'Bookmarks' : node.title;
   row.innerHTML =
-    '<span class="toggle">' + (isRoot ? '\u{1F516}' : (isOpen ? '\u25BC' : '\u25B6')) + '</span>' +
-    '<span class="icon">' + (isRoot ? '\u{1F516}' : '\u{1F5C0}') + '</span>' +
-    '<span class="name">' + escapeHtml(name || 'Untitled') + '</span>';
-  row.title = isRoot ? 'Your Chrome bookmarks' : (name || '');
+    '<span class="toggle">' + (isOpen ? '\u25BC' : '\u25B6') + '</span>' +
+    '<span class="icon">\u{1F516}</span>' +
+    '<span class="name">Bookmarks</span>';
+  row.title = 'Your Chrome bookmarks';
   row.addEventListener('click', () => {
     if (expandedBookmarks.has(row.dataset.path)) expandedBookmarks.delete(row.dataset.path);
     else expandedBookmarks.add(row.dataset.path);
@@ -510,13 +513,53 @@ function renderBookmarkNode(node, container, depth) {
   });
   container.appendChild(row);
 
-  if (isOpen || isRoot) {
+  // Gather all children across Chrome's containers, then render them.
+  if (isOpen) {
+    const childBox = document.createElement('div');
+    childBox.className = 'children';
+    container.appendChild(childBox);
+    const gather = (node) => {
+      if (!node.children) return;
+      if (isChromeContainer(node)) {
+        for (const child of node.children) gather(child);
+        return;
+      }
+      // A real user folder: render it (recursively, with subfolders).
+      renderBookmarkFolder(node, childBox);
+    };
+    for (const child of root.children) gather(child);
+  }
+}
+
+// A bookmark folder the user created (nested to any depth).
+function renderBookmarkFolder(node, container) {
+  const row = document.createElement('div');
+  const isOpen = expandedBookmarks.has(BOOKMARKS_ROOT + node.id);
+  row.className = 'item';
+  row.tabIndex = -1;
+  row.dataset.path = BOOKMARKS_ROOT + node.id;
+  row.dataset.kind = 'bookmark-folder';
+  row.draggable = false;
+  const name = node.title;
+  row.innerHTML =
+    '<span class="toggle">' + (isOpen ? '\u25BC' : '\u25B6') + '</span>' +
+    '<span class="icon">\u{1F5C0}</span>' +
+    '<span class="name">' + escapeHtml(name || 'Untitled') + '</span>';
+  row.title = name || '';
+  row.addEventListener('click', () => {
+    if (expandedBookmarks.has(row.dataset.path)) expandedBookmarks.delete(row.dataset.path);
+    else expandedBookmarks.add(row.dataset.path);
+    renderTree();
+  });
+  container.appendChild(row);
+
+  if (isOpen) {
     const childBox = document.createElement('div');
     childBox.className = 'children';
     container.appendChild(childBox);
     for (const child of node.children) {
       if (child.children) {
-        renderBookmarkNode(child, childBox, depth + 1);
+        renderBookmarkFolder(child, childBox);
       } else {
         childBox.appendChild(makeBookmarkLinkRow(child));
       }
