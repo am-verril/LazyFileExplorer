@@ -6,7 +6,7 @@
 // the background worker as base64 data: URLs — the host page's own origin
 // and permissions never matter.
 
-const SERVER = 'http://localhost:8737';
+const SERVER = 'http://127.0.0.1:8737';
 
 let pv = null;   // { overlay, bar, path, content }
 let selected = null;

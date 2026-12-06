@@ -4,7 +4,7 @@
 // All API calls go direct to the local server (same-origin policy does not
 // apply here: this is an extension page with the localhost host permission).
 
-const SERVER = 'http://localhost:8737';
+const SERVER = 'http://127.0.0.1:8737';
 const DEFAULT_PIN = 'C:/';
 
 const state = {

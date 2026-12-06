@@ -402,34 +402,144 @@ class Handler(SimpleHTTPRequestHandler):
             # Everything else: static files from web/.
             super().do_GET()
 
-    # Search: ?root=C:/Users&q=term&limit=50. Breadth-first so nearby
-    # matches come first; capped by both result count and elapsed time so
-    # a huge tree can't hang the request. Skips heavy directories
-    # (node_modules, .git, Windows) unless the query itself matches them.
-    SKIP_DIRS = {"node_modules", ".git", "$recycle.bin", "windows",
-                 "program files", "program files (x86)", "appdata",
-                 "programdata", "__pycache__", ".cache", "dist", "build"}
+    # ---------- Indexed search ----------
+    # A background thread crawls the user tree with a thread pool and
+    # keeps an in-memory index of (lowercased name, path, kind). Searches
+    # are then instant in-memory scans instead of live directory walks.
+    # The index builds once at startup and refreshes every 10 minutes.
 
+    SEARCH_INDEX = {}       # root -> list of entries
+    INDEX_LOCK = threading.Lock()
+
+    @staticmethod
+    def build_search_index(_self=None):
+        # Index the user home tree (Documents, Desktop, etc.) — that's
+        # where searches happen, and it crawls in seconds. Whole-drive
+        # crawls wedge for minutes (browser caches, site-packages) and
+        # aren't worth it; searches rooted outside home fall back to a
+        # live crawl.
+        import concurrent.futures
+        roots = [os.path.expanduser("~").replace(chr(92), "/")]
+        index = {}
+
+        def walk(root):
+            entries = []
+            from collections import deque
+            queue = deque([root])
+            SKIP = {"node_modules", ".git", "$recycle.bin", "windows",
+                    "program files", "program files (x86)", "appdata",
+                    "programdata", "__pycache__", ".cache", "dist",
+                    "build", "onedrivetemp", "$windows.~bt", "recovery"}
+            while queue:
+                cur = queue.popleft()
+                try:
+                    with os.scandir(cur) as it:
+                        for entry in it:
+                            try:
+                                is_dir = entry.is_dir()
+                            except OSError:
+                                continue
+                            name = entry.name
+                            low = name.lower()
+                            if low in SKIP:
+                                continue
+                            path = cur.rstrip("/") + "/" + name
+                            entries.append((low, path, is_dir))
+                            if is_dir:
+                                queue.append(path)
+                except (PermissionError, OSError):
+                    continue
+            return entries
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            futures = {pool.submit(walk, r): r for r in roots}
+            for fut in concurrent.futures.as_completed(futures):
+                root = futures[fut]
+                try:
+                    index[root] = fut.result()
+                except Exception:
+                    continue
+
+        with Handler.INDEX_LOCK:
+            Handler.SEARCH_INDEX = index
+
+    @staticmethod
+    def start_indexer(_self=None):
+        def loop():
+            while True:
+                try:
+                    Handler.build_search_index(None)
+                except Exception:
+                    pass  # keep the old index on failure
+                import time
+                time.sleep(600)  # refresh every 10 minutes
+        threading.Thread(target=loop, daemon=True).start()
+
+    # Search the in-memory index: ?q=term&limit=50. Name matches rank
+    # first (shorter names first), then path-only matches.
     def handle_search(self):
         qs = parse_qs(urlparse(self.path).query)
-        root = (qs.get("root", [None])[0] or qs.get("path", [None])[0])
         query = (qs.get("q", [""])[0] or "").strip().lower()
         limit = min(int(qs.get("limit", ["50"])[0] or 50), 200)
-        if not root:
-            self.send_error_json("root is required", 400)
+        if not query:
+            self.send_json({"results": []})
             return
+        root = qs.get("root", [None])[0]
+        if root:
+            root = root.replace(chr(92), "/").rstrip("/").lower()
+
+        home = os.path.expanduser("~").replace(chr(92), "/").rstrip("/").lower()
+        in_index = (not root) or root == home or root.startswith(home + "/")
+        with Handler.INDEX_LOCK:
+            has_index = bool(Handler.SEARCH_INDEX)
+        if not in_index or not has_index:
+            # Outside the index (other drives) or index not built yet:
+            # fall back to a live crawl of the requested root.
+            self.search_live(query, qs.get("root", [None])[0] or home, limit)
+            return
+
+        name_hits = []
+        path_hits = []
+        with Handler.INDEX_LOCK:
+            snapshot = list(Handler.SEARCH_INDEX.values())
+        for entries in snapshot:
+            for low, path, is_dir in entries:
+                if root and not path.lower().startswith(root):
+                    continue
+                if query in low:
+                    name_hits.append((len(low), low, path, is_dir))
+                elif query in path.lower():
+                    path_hits.append((len(low), low, path, is_dir))
+        name_hits.sort(key=lambda e: e[0])
+        path_hits.sort(key=lambda e: e[0])
+        out = []
+        seen = set()
+        for _, low, path, is_dir in name_hits + path_hits:
+            if len(out) >= limit:
+                break
+            if path in seen:
+                continue
+            seen.add(path)
+            out.append({
+                "name": path.rsplit("/", 1)[-1],
+                "path": path,
+                "kind": "directory" if is_dir else "file",
+            })
+        self.send_json({"query": query, "results": out, "indexed": True})
+
+    # Live (uncached) search fallback for roots outside the index.
+    def search_live(self, query, root, limit):
         local_root = safe_resolve(root)
         if not local_root or not os.path.isdir(local_root):
             self.send_error_json("Not a folder: " + str(root), 400)
             return
-        if not query:
-            self.send_json({"results": []})
-            return
-
         import time
-        deadline = time.time() + 3.0  # seconds
+        deadline = time.time() + 3.0
         results = []
         from collections import deque
+        SKIP = {"node_modules", ".git", "$recycle.bin", "windows",
+                "program files", "program files (x86)", "appdata",
+                "programdata", "__pycache__", ".cache", "dist", "build"}
         queue = deque([local_root])
         while queue and len(results) < limit and time.time() < deadline:
             cur = queue.popleft()
@@ -443,20 +553,19 @@ class Handler(SimpleHTTPRequestHandler):
                         except OSError:
                             continue
                         name = entry.name
-                        low = name.lower()
-                        if query in low:
+                        if query in name.lower():
                             results.append({
                                 "name": name,
-                                "path": (cur.replace("\\", "/").rstrip("/")
+                                "path": (cur.replace(chr(92), "/").rstrip("/")
                                          + "/" + name),
                                 "kind": "directory" if is_dir else "file",
                             })
-                        if is_dir and low not in self.SKIP_DIRS:
+                        if is_dir and name.lower() not in SKIP:
                             queue.append(entry.path)
             except (PermissionError, OSError):
                 continue
-        self.send_json({"root": local_root.replace("\\", "/"),
-                        "query": query, "results": results})
+        self.send_json({"root": local_root.replace(chr(92), "/"),
+                        "query": query, "results": results, "indexed": False})
 
     def handle_drives(self):
         drives = []
@@ -678,6 +787,9 @@ def main():
     server.daemon_threads = True
     url = f"http://localhost:{port}"
     print(f"LazyFileExplorer running at {url} (Ctrl+C to stop)", flush=True)
+    # Build the search index in the background (searches work instantly
+    # once it lands; until then, they return partial/no results).
+    Handler.start_indexer(None)
     # Open the browser once the server is accepting requests.
     if open_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

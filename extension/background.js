@@ -4,7 +4,7 @@
 // including the new tab page and chrome:// pages.
 
 const NATIVE_HOST = 'com.lazyfileexplorer.host';
-const SERVER = 'http://localhost:8737';
+const SERVER = 'http://127.0.0.1:8737';
 
 // Remember native-messaging port + pending callers while a start is in flight.
 let startPromise = null;
