@@ -9,6 +9,7 @@ side of your Chrome Window.
 ## Features
 
 - Save a few clicks (by not having to open your File Explorer)
+- Bookmark folder
 - Organize, rename, delete, duplicate, copy-paste files
 - Preview images, PDFs, and text files on Chrome
 - Edit text files right away from Chrome
@@ -25,9 +26,10 @@ side of your Chrome Window.
 
 ## Installation
 
-**Step 1 - download the repository:**
+### Step 1 - download the repository
 
-Option A - with Git in terminal:
+Option A - with Git in <img width="868" height="718" alt="folder" src="https://github.com/user-attachments/assets/d53c38d0-99b6-4cc2-9c40-3867bbc1fa05" />
+terminal:
 ```
 git clone https://github.com/am-verril/LazyFileExplorer.git
 ```
@@ -40,37 +42,33 @@ Option B - without Git:
 4. Right-click it, choose **Extract All...**, and click **Extract**.
    This creates a folder called `LazyFileExplorer-main`.
 
-**Step 2 - open the folder in a terminal:**
+### Step 2 - open the folder in a terminal
 
+Open the terminal, e.g Command Prompt, to run: 
+```
+cd "C:\\Users\\YourName\\Downloads\\LazyFileExplorer-main"
+```
+
+An alternative:
 1. Open the folder you extracted in File Explorer
 2. Click once on the address bar at the top (the box that shows the
    folder's location).
 3. Once the text becomes editable, select it all and delete it.
 4. Type `cmd` and press **Enter**.
 
-A terminal will open.
-
-(Prefer the classic way? Press the Windows key, type `cmd`, press
-Enter, then type the line below and press Enter - but first replace
-the example path with wherever your folder actually is, keeping the
-quotes and the / marks:)
-```
-cd "C:\\Users\\YourName\\Downloads\\LazyFileExplorer-main"
-```
-`cd` means *change directory* - it moves the terminal into a folder,
-the same way double-clicking a folder moves File Explorer into it.
+<img width="868" height="718" alt="folder" src="https://github.com/user-attachments/assets/ea487ef6-3afd-41b2-8c08-c4b99e294dfe" />
 
 To confirm you're in the right place, type `dir` and press Enter: you
 should see files like `install.py` and `server.py` in the listing.
 
-**Step 3**
+### Step 3 - installation
 
 Run this code in the terminal:
 ```
 python install.py
 ```
 
-**Step 4 — load the extension in Chrome:**
+### Step 4 — load the extension in Chrome
 
 1. Open `chrome://extensions` in Chrome.
 2. Turn on **Developer mode** (toggle, top right).
@@ -80,7 +78,7 @@ python install.py
 
 ## Updates
 
-On the folder, run `git pull`, then run `python install.py` again, then click the
+On the folder directory in the terminal, run `git pull` > `python install.py`, then click the
 ↻ reload button on the LazyFileExplorer card in `chrome://extensions`.
 
 ## Architecture
