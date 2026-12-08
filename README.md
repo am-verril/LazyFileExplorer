@@ -4,7 +4,7 @@ A file explorer that lives inside Chrome. Press Ctrl+B or click the
 extension button and a panel will appear on the right
 side of your Chrome Window. 
 
-<img width="2553" height="1344" alt="Screenshot 2026-12-04 100023" src="https://github.com/user-attachments/assets/b129eb99-6a2c-47d4-9cce-b37aa9c6a156" />
+<img width="500" alt="Screenshot 2026-12-04 100023" src="https://github.com/user-attachments/assets/b129eb99-6a2c-47d4-9cce-b37aa9c6a156" />
 
 ## Features
 
@@ -56,10 +56,11 @@ An alternative:
 3. Once the text becomes editable, select it all and delete it.
 4. Type `cmd` and press **Enter**.
 
-<img width="500" height="414" alt="folder" src="https://github.com/user-attachments/assets/ea487ef6-3afd-41b2-8c08-c4b99e294dfe" />
-
 To confirm you're in the right place, type `dir` and press Enter: you
 should see files like `install.py` and `server.py` in the listing.
+
+<img width="300" alt="folder" src="https://github.com/user-attachments/assets/ea487ef6-3afd-41b2-8c08-c4b99e294dfe" />
+
 
 ### Step 3 - installation
 
