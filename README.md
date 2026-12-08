@@ -20,7 +20,7 @@ side of your Chrome Window.
 1. **Google Chrome** (or a Chromium-based browser that supports side
    panels)
 2. **Python 3** installed and on your PATH. (Check with `python --version`. The
-   installer from [python.org](https://python.org) has a checkbox for
+   `.exe` installer from [python.org](https://python.org) has a checkbox for
    this: *Add python to PATH*.)
 3. **Git** (optional)
 
