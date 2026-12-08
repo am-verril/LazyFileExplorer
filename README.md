@@ -56,7 +56,7 @@ An alternative:
 3. Once the text becomes editable, select it all and delete it.
 4. Type `cmd` and press **Enter**.
 
-<img width="868" height="718" alt="folder" src="https://github.com/user-attachments/assets/ea487ef6-3afd-41b2-8c08-c4b99e294dfe" />
+<img width="500" height="414" alt="folder" src="https://github.com/user-attachments/assets/ea487ef6-3afd-41b2-8c08-c4b99e294dfe" />
 
 To confirm you're in the right place, type `dir` and press Enter: you
 should see files like `install.py` and `server.py` in the listing.
